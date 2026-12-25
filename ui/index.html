@@ -59,7 +59,7 @@ input[type=checkbox]{accent-color:var(--hot);width:18px;height:18px}
   <label class="f">Aura <input type="color" id="auraC" value="#f556a6"></label>
   <label class="f">Strength <input type="range" id="aura" min="0" max="1.5" step=".01" value="1"></label>
   <label class="f">Spread <input type="range" id="spread" min="0" max="1" step=".01" value=".53"></label>
-  <label class="f"><input type="checkbox" id="hair">Hair <input type="color" id="hairC" value="#f9a9c6" aria-label="Hair color"></label>
+  <label class="f"><input type="checkbox" id="hair">Hair <input type="color" id="hairTone" value="#f19bb6" aria-label="Hair color"></label>
   <label class="f" id="lenRow" hidden>Length <input type="range" id="hairLen" min="0" max="1" step=".01" value=".5"></label>
   <label class="f">Sparkles <input type="range" id="sparkle" min="0" max="1" step=".01" value=".6"></label>
   <label class="f">Skin <input type="range" id="skin" min="0" max="1" step=".01" value=".8"></label>
@@ -529,7 +529,8 @@ function drawSparkles(t,list){ const amount=+$('sparkle').value, dt=clamp(t-last
   ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=1; }
 
 /* ============================================================
-   HAIR: long anime-style hair with blunt bangs.
+   HAIR: center part, four layers (base, collarbone, chin, curtain bangs)
+   built from a few large, clean, tapered pieces over a deep shadow layer.
    Each lock is a chain of points. The first few sit on the scalp;
    the rest are simulated: they keep their momentum when you move,
    fall with gravity, are pulled softly back into style, never
@@ -537,28 +538,39 @@ function drawSparkles(t,list){ const amount=+$('sparkle').value, dt=clamp(t-last
    Method: Follow The Leader (Mueller et al. 2012) for length, plus
    global and local shape pulls as in AMD TressFX (Han, Harada 2012).
    ============================================================ */
-const HAIR={gravity:620, drag:.11, breeze:34, rootHold:.26, tipHold:.007, shape:.035, carry:.88};   // more drag = heavier, more hold = stiffer
+const HAIR={gravity:230, drag:.11, breeze:34, rootHold:.26, tipHold:.007, shape:.17, carry:.88};   // more drag = heavier, more hold = stiffer
 const SCALP={c:[0,162.4,-2.1], r:[8.5,10,10.9]};                                                       // cm, in bone space
 const BUMPS={head:[[[0,162.4,-2.1],[8.1,9.5,10.3]],[[0,154.6,2],[6,6.2,6.6]],[[0,148,-3],[4.6,9,4.6]]],   // what hair slides over
   torso:[[[0,138.2,-2.6],[17,4.2,4.4]],[[0,124,.6],[15,22,12]]]};
-const NP=6, NS=12, NJ=NP+NS, RING=6;                                                                    // points on scalp, free points
+const NP=6, NS=12, NJ=NP+NS, RING=10;                                                                    // points on scalp, free points
 let locks=null, hx=null, hp=null, hg=null, hairM=null, hairT=0, hairOwed=0, hairLen=-1, hairGL=null;
 function makeLocks(len){ let s=7; const rnd=()=>(s=(s*16807)%2147483647)/2147483647; locks=[]; const D=Math.PI/180;
-  const put=(kind,phi,end,length,w,lift,flare,fwd)=>locks.push({kind,phi:phi*D,end:end*D,seg:length/NS,w,lift,flare,fwd,rnd:rnd()});
-  for(let i=0;i<13;i++) put(0,-54+9*i+(rnd()-.5)*3,58+rnd()*4,7.4+rnd()*1.1+Math.abs(i-6)*.25,1.55+rnd()*.35,.15+rnd()*.35,0,0);      // bangs
-  for(const d of [-1,1]) for(let i=0;i<5;i++) put(1,d*(56+i*7+rnd()*3),84+rnd()*8,(19+30*len)*(.82+rnd()*.24),1.35+rnd()*.4,.25+rnd()*.4,.02+rnd()*.03,.34-.03*i);   // side locks, in front of the shoulders
-  for(let i=0;i<25;i++) put(2,92+i*7.33+(rnd()-.5)*4,92+rnd()*10,(27+42*len)*(.88+rnd()*.2),1.9+rnd()*.5,.1+rnd()*.45,+.10+rnd()*.08,-.16);  // long back
-  for(let i=0;i<15;i++) put(3,98+i*11.7+(rnd()-.5)*5,96,(24+38*len)*(.85+rnd()*.2),2.2,-.35,.05+rnd()*.04,-.16);                         // underlayer
+  // part: where on the center part it grows (degrees forward of the crown). phi, end: where it leaves the head (0 = face, 90 = ear, 180 = back)
+  const put=(kind,side,part,phi,end,length,w,lift,flare,fwd,wave,curl,lean,flick,order)=>{ const a=part*D,f=phi*D*side,e=end*D; locks.push({kind,phi:f,seg:length/NS,w,lift,flare,fwd,wave,curl,lean:-side*lean,flick:side*flick,order,rnd:rnd()*.98,
+    from:norm([side*.045,Math.cos(a),Math.sin(a)]),to:[Math.sin(e)*Math.sin(f),Math.cos(e),Math.sin(e)*Math.cos(f)]}); };
+  const long=14+30*len, v=(a,b)=>a+rnd()*(b-a);
+  // flick: minus sweeps the ends toward the face, plus kicks them away. order: which layer is drawn over which; 0 is the deep shadow
+  const front=(d,order,n,part,phi,step,share,w,lift,lean,flick)=>{ for(let i=0;i<n;i++) put(1,d,part-i*7,phi+i*step+v(-1,1),v(85,92),long*share*(1+(i%2?-.08:.04)),w*v(.93,1.07),lift+.12*(i%2),v(.02,.05),.50,v(.07,.12),0,Math.max(-.05,lean-.035*i),flick*v(.88,1.12),order&&order+(i%2)*.3+(n-i)*.08); };
+  for(const d of [-1,1]){
+    front(d,0,4,52,66,8,.86,2.3,-.1,.25,-.5);                      // deep shadow, showing beside the neck
+    front(d,1,5,50,53,8.5,1.0,2.7,.5,.13,-.95);                    // base layer: full length
+    front(d,2,3,56,52,12,.70,2.3,.7,.12,-1.3);                     // mid layer: collarbone
+    front(d,3,2,60,50,12,.46,2.0,.9,.10,-1.5);                     // face-framing layer: chin
+    front(d,4,3,64,54,12,.36,2.3,1.1,-.10,1.5);                    // curtain bangs: up from the part, over and out at the cheek
+    front(d,1.5,2,14,88,9,.90,1.0,1.1,-.06,1.2);                   // loose pieces that kick out at the sides
+    for(let i=0;i<6;i++) put(2,d,0-i*11,104+i*13,95,long*(i%2?.95:1.08),v(2.8,3.2),.6+.3*(i%2),.04,-.28,v(.07,.12),0,.12-.012*i,-.55-.12*i*(i%2),.5); }      // back
+  for(let i=0;i<15;i++) put(3,1,-20,98+i*11.7+v(-2,2),96,long*v(.9,1.05),2.4,-.35,v(.02,.05),-.16,.05,0,0,0,0);            // underlayer
   hx=new Float32Array(locks.length*NJ*3); hp=new Float32Array(hx.length); hg=new Float32Array(hx.length); hairM=null; }
 const turn3=(m,v)=>[m[0]*v[0]+m[4]*v[1]+m[8]*v[2],m[1]*v[0]+m[5]*v[1]+m[9]*v[2],m[2]*v[0]+m[6]*v[1]+m[10]*v[2]];
-// Where every point would rest: over the scalp from the crown, then hanging with a little flare
-function styleHair(M){ const size=unitOf(M), down=norm(turn3(M,[0,-1,0])), front=norm(turn3(M,[0,0,1])); let o=0;
-  for(const k of locks){ const sp=Math.sin(k.phi),cp=Math.cos(k.phi),r=SCALP.r.map(v=>v+k.lift),on=th=>apply(M,[SCALP.c[0]+r[0]*Math.sin(th)*sp,SCALP.c[1]+r[1]*Math.cos(th),SCALP.c[2]+r[2]*Math.sin(th)*cp]);
-    const out=k.out=norm(turn3(M,[sp,0,cp])); let p=null; k.len=k.seg*size;
+// Where every point would rest: combed from the part over the scalp, then hanging in soft waves
+function styleHair(M){ const size=unitOf(M), down=norm(turn3(M,[0,-1,0])), front=norm(turn3(M,[0,0,1])), right=norm(turn3(M,[1,0,0])); let o=0;
+  for(const k of locks){ const r=SCALP.r.map(v=>v+k.lift), via=norm([0,1,2].map(i=>(k.from[i]+k.to[i])/2+[Math.sign(k.phi)*.32,.24,-.02][i]));
+    const on=u=>{ const e=norm([0,1,2].map(i=>k.from[i]*(1-u)*(1-u)+via[i]*2*u*(1-u)+k.to[i]*u*u)); return apply(M,[0,1,2].map(i=>SCALP.c[i]+r[i]*e[i])); };
+    const out=k.out=norm(turn3(M,[Math.sin(k.phi),0,Math.cos(k.phi)])), side=norm(cross(down,out)); let p=null; k.len=k.seg*size;
     for(let j=0;j<NJ;j++,o+=3){
-      if(j<NP) p=on(mix(.07,k.end,j/(NP-1)));
-      else if(k.kind===0){ const q=on(k.end+(j-NP+1)*k.seg/9.6), d=norm(sub(q,p)); p=add(p,d,k.len); }          // bangs follow the forehead
-      else { const s=(j-NP+1)/NS, w=Math.min(1,s*2.2), d=[0,1,2].map(a=>mix(down[a],a===1?-1:0,w)+out[a]*k.flare*(s<.8?1:.2)+front[a]*k.fwd*(1-s*.6)); p=add(p,norm(d),k.len); }
+      if(j<NP) p=on(j/(NP-1));
+      else { const s=(j-NP+1)/NS, w=Math.min(1,s*2.2), sway=k.wave*Math.sin(s*7.2+k.phi*1.6+k.rnd*1.1)*Math.min(1,s*2), tip=k.curl*Math.max(0,s-.6)*2;
+        p=add(p,norm([0,1,2].map(a=>mix(down[a],a===1?-1:0,w)+out[a]*(k.flare*(s<.8?1:.3)+tip+sway*.6)+right[a]*(k.lean*Math.min(1,s*3)*(1-s*.5)+k.flick*(1.45*Math.max(0,(s-.45)/.55)**1.6-.20*Math.sin(Math.PI*Math.min(1,s*1.4))))+side[a]*sway+front[a]*k.fwd*(1-s*.75))),k.len); }
       hg[o]=p[0];hg[o+1]=p[1];hg[o+2]=p[2]; } } }
 function inverse(m){ const [a,b,c,,d,e,f,,g,h,i]=m,A=e*i-f*h,B=f*g-d*i,C=d*h-e*g,q=1/(a*A+b*B+c*C); return [A*q,(c*h-b*i)*q,(b*f-c*e)*q,B*q,(a*i-c*g)*q,(c*d-a*f)*q,C*q,(b*g-a*h)*q,(a*e-b*d)*q]; }
 // Push points out of an egg shape that moves with the head or the ribcage
@@ -574,45 +586,46 @@ function stepHair(t){ const len=+$('hairLen').value; if(!locks||len!==hairLen){ 
   for(let i=1;i<=n;i++) tickHair(from.map((v,q)=>mix(v,M[q],i/n)),t-dt+dt*i/n,1); hairM=M; }
 function tickHair(M,t,air){ styleHair(M); const h2=1/3600, T=torso; if(T) T.inv=null; let o=0;
   const gust=air&&!calm?HAIR.breeze*h2:0;
-  for(let l=0;l<locks.length;l++){ const k=locks[l],base=l*NJ*3,bang=k.kind===0;
+  for(let l=0;l<locks.length;l++){ const k=locks[l],base=l*NJ*3;
     for(let j=0;j<NP;j++) for(let a=0;a<3;a++){ o=base+j*3+a; hp[o]=hx[o]; hx[o]=hg[o]; }
     let px=0,py=0,pz=0;
-    for(let j=NP;j<NJ;j++){ o=base+j*3; const s=(j-NP)/(NS-1), hold=bang?mix(.34,.10,s):mix(HAIR.rootHold,HAIR.tipHold*(k.kind===1?2.2:1),Math.sqrt(s)), keep=1-(bang?.16:HAIR.drag), local=bang?.12:HAIR.shape*(1-s*.6);
+    for(let j=NP;j<NJ;j++){ o=base+j*3; const s=(j-NP)/(NS-1), hold=mix(HAIR.rootHold,HAIR.tipHold*(k.kind===1?2.2:1),Math.sqrt(s)), keep=1-HAIR.drag, local=HAIR.shape;
       const wind=gust*s*Math.sin(t*1.3+k.phi*2+s*2.5)+gust*.6*s*Math.sin(t*2.9+k.rnd*6);
-      for(let a=0;a<3;a++){ const x=hx[o+a],g=a===1?-HAIR.gravity*h2*(bang?.3:1):a===0?wind:wind*.5; let y=x+(x-hp[o+a])*keep+g; hp[o+a]=x; y+=(hg[o+a]-y)*hold; y+=(hx[o-3+a]+hg[o+a]-hg[o-3+a]-y)*local; hx[o+a]=y; }
-      bump(BUMPS.head,M,o); if(T&&!bang) bump(BUMPS.torso,T,o);
+      for(let a=0;a<3;a++){ const x=hx[o+a],g=a===1?-HAIR.gravity*h2:a===0?wind:wind*.5; let y=x+(x-hp[o+a])*keep+g; hp[o+a]=x; y+=(hg[o+a]-y)*hold; y+=(hx[o-3+a]+hg[o+a]-hg[o-3+a]-y)*local; hx[o+a]=y; }
+      bump(BUMPS.head,M,o); if(T&&k.kind===1) bump(BUMPS.torso,T,o);
       const dx=hx[o]-hx[o-3],dy=hx[o+1]-hx[o-2],dz=hx[o+2]-hx[o-1],f=k.len/(Math.hypot(dx,dy,dz)||1); px=dx*(f-1);py=dy*(f-1);pz=dz*(f-1);
       hx[o]+=px;hx[o+1]+=py;hx[o+2]+=pz;
       if(j>NP){ hp[o-3]+=px*HAIR.carry*.5;hp[o-2]+=py*HAIR.carry*.5;hp[o-1]+=pz*HAIR.carry*.5; } } } }     // hand the correction back so lengths hold without fake energy
 
 function initHair(){ const VS=`#version 300 es
-  layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec3 k; layout(location=3) in vec4 d; uniform mat4 P; out vec3 vN,vK,vV; out vec4 vD;
-  void main(){ vN=n; vK=k; vV=-p; vD=d; gl_Position=P*vec4(p,1.); }`, FS=`#version 300 es
+  layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec3 k; layout(location=3) in vec4 d; layout(location=4) in float over; uniform mat4 P; out vec3 vN,vK,vV; out vec4 vD;
+  void main(){ vN=n; vK=k; vV=-p; vD=d; gl_Position=P*vec4(p,1.); vec4 q=P*vec4(p.xy,p.z+over*1.3,1.); gl_Position.z=q.z/q.w*gl_Position.w; }`, FS=`#version 300 es
   precision highp float; in vec3 vN,vK,vV; in vec4 vD; uniform vec3 tint; out vec4 o;                    // vD: along the lock, across it, lock's own number, how far inside
   void main(){ vec3 N=normalize(vN),V=normalize(vV),K=normalize(vK); if(dot(N,V)<0.) N=-N; vec3 L=normalize(vec3(-.35,.75,.55)),H=normalize(L+V);
-    float lit=smoothstep(.40,.66,.5+.5*dot(N,L)+(vD.z-.5)*.16), in_=vD.w*(1.-.30*vD.x);
-    vec3 shade=tint*vec3(.84,.66,.76), dark=tint*vec3(.40,.25,.35), c=mix(shade,tint,lit); c=mix(c,dark,in_*.88);
-    float strand=sin(vD.y*8.+vD.z*40.)*.5+.5; c*=1.-.13*smoothstep(.72,1.,strand);
-    float ring=abs(dot(K,H)+(vD.z-.5)*.13+.035*sin(vD.y*11.+vD.z*30.)); c=mix(c,mix(tint,vec3(1.),.72),smoothstep(.13,.05,ring)*(1.-in_)*(1.-smoothstep(.30,.50,vD.x))*.75);
-    c=mix(c,dark*.8,smoothstep(.62,.95,1.-dot(N,V))*.55); o=vec4(c,1.)*.97; }`;
+    float id=vD.z, in_=vD.w, up=.5+.5*dot(N,L), y=vD.y, aa=fwidth(y)*1.2+.01;
+    vec3 ink=tint*vec3(.34,.16,.30), deep=tint*vec3(.685,.60,.66), c=tint*mix(.97,1.,smoothstep(.3,.6,up));
+    float side=id>.5?y:-y, fold=smoothstep(-aa,aa,side-1.25+.62*sin(3.14*clamp(vD.x*1.15,0.,1.))*step(.30,fract(id*3.7)));      // one clean shadow plane along an edge
+    c=mix(c,deep,fold*(1.-in_)); c=mix(c,deep*mix(.92,1.,up),in_);
+    float hair=smoothstep(.035+aa,.035,abs(y-.25*(id-.5)-.18*sin(vD.x*3.)))*smoothstep(.12,.3,vD.x)*smoothstep(.95,.6,vD.x); c=mix(c,deep,hair*.45*(1.-in_));                // a single drawn strand line
+    c=mix(c,ink,smoothstep(.885-aa,.885+aa,abs(y))*mix(.8,.3,in_)*smoothstep(.03,.12,vD.x)); o=vec4(c,1.)*.97; }`;
   const p=gl.createProgram(); for(const [t,s] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){ const sh=gl.createShader(t); gl.shaderSource(sh,s); gl.compileShader(sh); if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); gl.attachShader(p,sh); }
   gl.linkProgram(p); hairGL={p,P:gl.getUniformLocation(p,'P'),tint:gl.getUniformLocation(p,'tint'),v:gl.createVertexArray(),b:gl.createBuffer(),x:gl.createBuffer(),count:0,n:0,data:null};
-  gl.bindVertexArray(hairGL.v); gl.bindBuffer(gl.ARRAY_BUFFER,hairGL.b); [[3,0],[3,3],[3,6],[4,9]].forEach(([s,o],i)=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,s,gl.FLOAT,false,52,o*4)}); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,hairGL.x); gl.bindVertexArray(null); }
-const RINGS=NP+NS*2, COS=Array.from({length:RING+1},(_,i)=>Math.cos(i/RING*2*Math.PI)), SIN=Array.from({length:RING+1},(_,i)=>Math.sin(i/RING*2*Math.PI));
+  gl.bindVertexArray(hairGL.v); gl.bindBuffer(gl.ARRAY_BUFFER,hairGL.b); [[3,0],[3,3],[3,6],[4,9],[1,13]].forEach(([s,o],i)=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,s,gl.FLOAT,false,56,o*4)}); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,hairGL.x); gl.bindVertexArray(null); }
+const TOP=2*(NP-1), RINGS=2*(NJ-1)+1, COS=Array.from({length:RING+1},(_,i)=>Math.cos(i/RING*2*Math.PI)), SIN=Array.from({length:RING+1},(_,i)=>Math.sin(i/RING*2*Math.PI));
 // Turn the chains into solid, tapered locks
 function meshHair(){ if(!hairGL) initHair(); const G=hairGL,L=locks.length,rv=RING+1;
-  if(G.count!==L){ G.count=L; G.data=new Float32Array(L*RINGS*rv*13); const X=[]; for(let l=0;l<L;l++) for(let i=0;i<RINGS-1;i++) for(let q=0;q<RING;q++){ const a=(l*RINGS+i)*rv+q,b=a+rv; X.push(a,b,a+1,a+1,b,b+1); } G.n=X.length; gl.bindVertexArray(G.v); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(X),gl.STATIC_DRAW); }
+  if(G.count!==L){ G.count=L; G.data=new Float32Array(L*RINGS*rv*14); const X=[]; for(let l=0;l<L;l++) for(let i=0;i<RINGS-1;i++) for(let q=0;q<RING;q++){ const a=(l*RINGS+i)*rv+q,b=a+rv; X.push(a,b,a+1,a+1,b,b+1); } G.n=X.length; gl.bindVertexArray(G.v); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(X),gl.STATIC_DRAW); }
   const D=G.data, size=unitOf(hairM), mid=apply(hairM,SCALP.c), c=new Float32Array(RINGS*3); let w=0;
   for(let l=0;l<L;l++){ const k=locks[l],base=l*NJ*3,at=(j,a)=>hx[base+clamp(j,0,NJ-1)*3+a];
-    for(let i=0;i<RINGS;i++){ const f=i<NP?i:NP-1+(i-NP+1)/2,j=Math.floor(f),u=f-j; for(let a=0;a<3;a++){ const p1=at(j,a); if(!u){c[i*3+a]=p1;continue} const p0=at(j-1,a),p2=at(j+1,a),p3=at(j+2,a); c[i*3+a]=(-p0+9*p1+9*p2-p3)/16; } }
+    for(let i=0;i<RINGS;i++){ const f=i/2,j=Math.floor(f),u=f-j; for(let a=0;a<3;a++){ const p1=at(j,a); if(!u){c[i*3+a]=p1;continue} const p0=at(j-1,a),p2=at(j+1,a),p3=at(j+2,a); c[i*3+a]=(-p0+9*p1+9*p2-p3)/16; } }
     for(let i=0;i<RINGS;i++){ const s=i/(RINGS-1),A=Math.max(0,i-1)*3,B=Math.min(RINGS-1,i+1)*3,x=c[i*3],y=c[i*3+1],z=c[i*3+2],T=norm([c[B]-c[A],c[B+1]-c[A+1],c[B+2]-c[A+2]]);
-      const blend=clamp((i-NP+2)/4,0,1),r=norm([x-mid[0],y-mid[1],z-mid[2]]),ref=[0,1,2].map(a=>mix(r[a],k.out[a],blend)),S=norm(cross(T,ref)),N=cross(S,T);
-      const on=Math.min(1,i/(NP-1)), h=clamp((i-NP+1)/(RINGS-NP),0,1), taper=k.kind===0?1-.55*Math.max(0,(h-.72)/.28)**2:Math.sqrt(Math.max(0,1-Math.max(0,(h-.55)/.45)**1.6)), wide=k.w*size*mix(.42,1.12,Math.sin(on*1.57))*Math.max(taper,.02), th=Math.min(wide*.42,.55*size*taper+.02);
-      const away=-(k.out[0]*x+k.out[1]*y+k.out[2]*z)/(Math.hypot(x,y,z)||1), inside=k.kind===3?1:k.kind===2?clamp((.12-away)/.45,0,1)*blend:0;
+      const blend=clamp((i-TOP+3)/6,0,1),r=norm([x-mid[0],y-mid[1],z-mid[2]]),ref=[0,1,2].map(a=>mix(r[a],k.out[a],blend)),S=norm(cross(T,ref)),N=cross(S,T);
+      const on=Math.min(1,i/TOP), h=clamp((i-TOP)/(RINGS-1-TOP),0,1), taper=k.kind===3?1:Math.pow(1-Math.max(0,(h-.35)/.65)**1.9,.85), wide=k.w*size*mix(.42,1.12,Math.sin(on*1.57))*Math.max(taper,.02), th=Math.min(wide*.30,.42*size*taper+.02);
+      const away=-(k.out[0]*x+k.out[1]*y+k.out[2]*z)/(Math.hypot(x,y,z)||1), inside=!k.order?1:k.kind===2?clamp((.12-away)/.45,0,1)*blend:0, sag=wide*wide/(20*size);
       for(let q=0;q<=RING;q++){ const cs=COS[q],sn=SIN[q],nx=cs*th,ny=sn*wide,nl=1/(Math.hypot(nx,ny)||1);
-        for(let a=0;a<3;a++){ D[w+a]=c[i*3+a]+S[a]*cs*wide+N[a]*sn*th; D[w+3+a]=(S[a]*nx+N[a]*ny)*nl; D[w+6+a]=T[a]; } D[w+9]=s;D[w+10]=cs;D[w+11]=k.rnd;D[w+12]=inside; w+=13; } } }
+        for(let a=0;a<3;a++){ D[w+a]=c[i*3+a]+S[a]*cs*wide+N[a]*(sn*th-cs*cs*sag); D[w+3+a]=(S[a]*nx+N[a]*ny)*nl; D[w+6+a]=T[a]; } D[w+9]=s;D[w+10]=cs;D[w+11]=k.rnd;D[w+12]=inside; D[w+13]=k.order; w+=14; } } }
   gl.bindBuffer(gl.ARRAY_BUFFER,G.b); gl.bufferData(gl.ARRAY_BUFFER,D,gl.DYNAMIC_DRAW); }
-function drawHair(P){ const G=hairGL; gl.useProgram(G.p); gl.uniformMatrix4fv(G.P,false,P); gl.uniform3fv(G.tint,rgb($('hairC').value)); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(G.v); gl.drawElements(gl.TRIANGLES,G.n,gl.UNSIGNED_INT,0); gl.bindVertexArray(null); }
+function drawHair(P){ const G=hairGL; gl.useProgram(G.p); gl.uniformMatrix4fv(G.P,false,P); gl.uniform3fv(G.tint,rgb($('hairTone').value)); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(G.v); gl.drawElements(gl.TRIANGLES,G.n,gl.UNSIGNED_INT,0); gl.bindVertexArray(null); }
 // Bones as an invisible blocker, so only the hair in front of them is drawn on top
 function blockWith(list,P){ gl.useProgram(prog); gl.uniformMatrix4fv(U.P,false,P); gl.uniform1f(U.ortho,0); gl.uniform1f(U.mode,0); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.colorMask(false,false,false,false);
   for(const o of list) if(o.mesh){ gl.uniformMatrix4fv(U.M,false,o.M); gl.uniform1f(U.jawW,o.jawW||0); gl.bindVertexArray(o.mesh.v); gl.drawElements(gl.TRIANGLES,o.mesh.n,gl.UNSIGNED_INT,0); } gl.colorMask(true,true,true,true); }
@@ -727,9 +740,9 @@ $('vfile').onchange=e=>{ if(e.target.files[0]) begin(e.target.files[0],false); e
 $('stop').onclick=()=>{ if(recorder) $('rec').click(); stream?.getTracks().forEach(t=>t.stop()); stream=null; video.pause(); video=null; mirror=false; mode='demo'; torso=null; body=null; hands=[]; $('intro').hidden=false; $('stop').hidden=true; say(''); demoSize(); };
 $('reset').onclick=resetWins; $('clear').onclick=()=>{wins=[];active=null;arrange=false};
 $('tint').innerHTML=Object.keys(TINTS).map(k=>`<option>${k}</option>`).join('')+'<option hidden>Custom</option>';
-const LOOK=['tint','bone','auraC','aura','spread','sparkle','skin','hairC','hairLen'], keep=()=>{try{localStorage.setItem('xray-look',JSON.stringify(Object.fromEntries([...LOOK.map(k=>[k,$(k).value]),['hair',$('hair').checked]])))}catch{}};
+const LOOK=['tint','bone','auraC','aura','spread','sparkle','skin','hairTone','hairLen'], keep=()=>{try{localStorage.setItem('xray-look',JSON.stringify(Object.fromEntries([...LOOK.map(k=>[k,$(k).value]),['hair',$('hair').checked]])))}catch{}};
 $('tint').onchange=e=>{const t=TINTS[e.target.value]; if(t){$('bone').value=t.bone;$('auraC').value=t.aura} keep()};
-for(const k of ['bone','auraC']) $(k).oninput=()=>{$('tint').value='Custom';keep()}; for(const k of ['aura','spread','sparkle','skin','hairC','hairLen']) $(k).oninput=keep;
+for(const k of ['bone','auraC']) $(k).oninput=()=>{$('tint').value='Custom';keep()}; for(const k of ['aura','spread','sparkle','skin','hairTone','hairLen']) $(k).oninput=keep;
 const hairRow=()=>{$('lenRow').hidden=!$('hair').checked}; $('hair').onchange=()=>{hairRow();layout();keep()};
 try{ for(const [k,v] of Object.entries(JSON.parse(localStorage.getItem('xray-look'))||{})) if($(k)) k==='hair'?$(k).checked=v:$(k).value=v; }catch{} hairRow();     // remembers your colours
 $('fitbtn').onclick=()=>{const o=$('fit').classList.toggle('on');$('fitbtn').setAttribute('aria-expanded',o);mode==='demo'?demoSize():layout()};
