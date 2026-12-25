@@ -30,6 +30,10 @@ Your camera video is processed in your browser and is not uploaded. Photos and r
 - Use a recent Chrome, Edge, Safari or Firefox with WebGL 2.
 - If the camera won't start when you open the file directly, run the preview command above and open the localhost address.
 
+## License
+
+The code is under the [MIT License](LICENSE). The bone meshes, in `ui/bones.js` and inside `xray-windows.html`, are not: they stay under CC BY 4.0, credited below.
+
 ## Credits
 
 Bones: BodyParts3D, © The Database Center for Life Science, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Meshes were taken from [human-atlas](https://github.com/ashemag/human-atlas), then reduced to the upper body and repacked. Keep this credit, and the one in the Skull model panel, when sharing.
