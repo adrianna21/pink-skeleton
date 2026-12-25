@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>X-ray windows</title>
+<link href="https://fonts.googleapis.com/css2?family=Martian+Mono:wdth,wght@87.5,300;87.5,500&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f1eef8;--dim:#a29bb5;--bg:#08070b;--line:#2c2638;--hot:#b9a2ff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Instrument Sans",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+#stage{flex:1;position:relative;min-height:0;display:grid;place-items:center;overflow:hidden}
+#view{display:block;touch-action:none;cursor:crosshair}
+#intro{position:absolute;left:clamp(20px,5vw,72px);bottom:clamp(20px,6vh,64px);max-width:380px}
+#intro h1{font-size:clamp(32px,4.4vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;font-weight:600;text-wrap:balance}
+#intro{text-shadow:0 1px 10px #08070b,0 0 3px #08070b}
+#intro p{margin:0 0 20px;color:#cdc6dc}
+#msg{position:absolute;top:16px;left:50%;transform:translateX(-50%);max-width:min(560px,90%);background:#17131f;padding:10px 16px;border-radius:8px;text-align:center}
+#msg:empty{display:none}
+#bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);background:#0d0b12}
+.push{margin-left:auto}
+button,.file,select{font:inherit;color:var(--ink);background:#1c1726;border:1px solid #3a3249;border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer;display:inline-flex;align-items:center}
+button:hover,.file:hover{background:#292137}
+button.main{background:var(--hot);border-color:var(--hot);color:#150c2b;font-weight:600}
+button.main:hover{background:#d0c0ff}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible,.file:focus-within{outline:2px solid #fff;outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+label.f{display:inline-flex;gap:8px;align-items:center;color:var(--dim)}
+input[type=color]{width:36px;height:28px;padding:2px;border:1px solid #3a3249;border-radius:8px;background:#1c1726;cursor:pointer}
+input[type=range]{accent-color:var(--hot);width:96px}
+input[type=checkbox]{accent-color:var(--hot);width:18px;height:18px}
+#fit{display:none;flex-wrap:wrap;gap:8px 18px;padding:10px 16px;background:#0d0b12;border-top:1px solid var(--line);align-items:center}
+#fit.on{display:flex}
+.credit{order:9;color:var(--dim);font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:640px){#bar,#fit{gap:8px 10px;padding:8px 10px;max-height:38vh;overflow:auto}.push{margin-left:0}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view" aria-label="Live view with X-ray windows"></canvas>
+  <div id="intro">
+    <h1>See the bones under your skin</h1>
+    <p>Your skull, ribs, arms and hands show through the windows as you move. Pinch with both hands and pull apart to open another. The video stays on this device.</p>
+    <button class="main" id="start">Start camera</button>
+    <label class="file">Use a video<input type="file" id="vfile" accept="video/*"></label>
+  </div>
+  <div id="msg" role="status"></div>
+</div>
+<div id="bar">
+  <button id="rec">Record</button>
+  <button id="snap">Save photo</button>
+  <button id="reset">Reset windows</button>
+  <button id="clear">Clear windows</button>
+  <label class="f">Tint <select id="tint"></select></label>
+  <label class="f">Bones <input type="color" id="bone" value="#ffffff"></label>
+  <label class="f">Aura <input type="color" id="auraC" value="#f556a6"></label>
+  <label class="f">Strength <input type="range" id="aura" min="0" max="1.5" step=".01" value="1"></label>
+  <label class="f">Spread <input type="range" id="spread" min="0" max="1" step=".01" value=".53"></label>
+  <label class="f"><input type="checkbox" id="hair">Hair <input type="color" id="hairC" value="#f9a9c6" aria-label="Hair color"></label>
+  <label class="f" id="lenRow" hidden>Length <input type="range" id="hairLen" min="0" max="1" step=".01" value=".5"></label>
+  <label class="f">Sparkles <input type="range" id="sparkle" min="0" max="1" step=".01" value=".6"></label>
+  <label class="f">Skin <input type="range" id="skin" min="0" max="1" step=".01" value=".8"></label>
+  <label class="f"><input type="checkbox" id="hud" checked>Overlay</label>
+  <button id="stop" class="push" hidden>Stop camera</button>
+  <button id="fitbtn" aria-expanded="false">Skull model</button>
+</div>
+<div id="fit">
+  <label class="file">Load .glb skull<input type="file" id="gfile" accept=".glb"></label>
+  <button id="builtin" hidden>Use built-in skull</button>
+  <span class="credit">Bones: BodyParts3D, © The Database Center for Life Science, CC BY 4.0</span>
+  <label class="f"><input type="checkbox" id="auto" checked>Fit to me</label>
+  <label class="f">Size <input type="range" id="fs" min=".5" max="1.6" step=".005" value="1"></label>
+  <label class="f">Up <input type="range" id="fy" min="-6" max="6" step=".05" value="0"></label>
+  <label class="f">Forward <input type="range" id="fz" min="-8" max="8" step=".05" value="0"></label>
+  <label class="f">Turn <input type="range" id="fr" min="-180" max="180" step="1" value="0"></label>
+</div>
+
+<script src="bones.js"></script>
+<script>
+/* ============================================================
+   CONFIG: the parts you will most likely want to change
+   ============================================================ */
+const TINTS = {            // bone = the skeleton, aura = the glow around it
+  Pink:   {bone:'#ffffff', aura:'#f556a6'},
+  Glass:  {bone:'#d9c4f2', aura:'#d8c2ff'},
+  Violet: {bone:'#8a63f5', aura:'#7a4dff'},
+  Ice:    {bone:'#9fd8f7', aura:'#39b8ff'},
+  Film:   {bone:'#d6d7dc', aura:'#ffffff'},
+};
+const MAX_WINDOWS = 5;
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODELS = 'https://storage.googleapis.com/mediapipe-models/';
+const JAW_OPEN = .42;      // radians of jaw rotation when the mouth is fully open
+const FOV = 63*Math.PI/180; // the virtual camera MediaPipe assumes for its head pose
+// Where the skull sits inside the tracked head: size (wide, tall, deep), then the point between the eye sockets
+const SKULL = {size:[1.0,1.14,1.03], from:[0,159.4,0], to:[0,2.7,-6]};
+const JAW_HINGE = [0,157.4,-.4];
+// Auto fit: how much of what the camera sees is flesh rather than bone, in centimetres or as a share of the width
+const FLESH = {face:.98, jaw:.79, chin:.8, side:3.1, top:1.7};
+
+const $ = id => document.getElementById(id);
+const view = $('view'), ctx = view.getContext('2d');
+let W = 1280, H = 720;
+
+/* ============================================================
+   MATHS
+   ============================================================ */
+const mul = (a,b) => { const o=new Float32Array(16);
+  for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3]; return o; };
+const I4 = () => new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+const move = (x,y,z) => { const m=I4(); m[12]=x;m[13]=y;m[14]=z; return m; };
+const scale = (x,y,z) => { const m=I4(); m[0]=x;m[5]=y;m[10]=z; return m; };
+const rotX = a => { const c=Math.cos(a),s=Math.sin(a),m=I4(); m[5]=c;m[6]=s;m[9]=-s;m[10]=c; return m; };
+const rotY = a => { const c=Math.cos(a),s=Math.sin(a),m=I4(); m[0]=c;m[2]=-s;m[8]=s;m[10]=c; return m; };
+const rotZ = a => { const c=Math.cos(a),s=Math.sin(a),m=I4(); m[0]=c;m[1]=s;m[4]=-s;m[5]=c; return m; };
+const apply = (m,p) => [0,1,2].map(r=>m[r]*p[0]+m[4+r]*p[1]+m[8+r]*p[2]+m[12+r]);
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
+const len=a=>Math.hypot(a[0],a[1],a[2]), norm=a=>{const l=len(a)||1;return[a[0]/l,a[1]/l,a[2]/l]};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const mix=(a,b,t)=>a+(b-a)*t, clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+
+/* ============================================================
+   BONES: BodyParts3D, (c) The Database Center for Life Science,
+   CC BY 4.0. Packed into this file, unpacked when it opens.
+   ============================================================ */
+async function loadBones(){
+  const z=Uint8Array.from(atob(BONE_DATA),c=>c.charCodeAt(0));
+  const b=new Uint8Array(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  let o=0; for(const [name,nv,ni,lo,ex] of BONES.g){
+    const P=new Float32Array(nv*3),N=new Float32Array(nv*3),A=new Float32Array(nv),X=new Uint32Array(ni);
+    for(let c=0;c<3;c++){ let q=0; for(let i=0;i<nv;i++){ const v=b[o+i]|b[o+nv+i]<<8; q+=(v>>>1)^-(v&1); P[i*3+c]=lo[c]+q/16383*ex[c]; } o+=2*nv; }
+    for(let c=0;c<3;c++){ for(let i=0;i<nv;i++) N[i*3+c]=(b[o+i]<<24>>24)/127; o+=nv; }
+    for(let i=0;i<nv;i++) A[i]=b[o+i]/255; o+=nv;
+    let hw=0; for(let i=0;i<ni;i++){ const v=hw-(b[o+i]|b[o+ni+i]<<8); X[i]=v; if(v===hw) hw++; } o+=2*ni;
+    meshes[name]=upload({P,N,A,X}); } }
+
+/* ---------- opening demo only: a dark bust for the bones to sit in ---------- */
+const smin=(a,b,k)=>{const h=Math.max(k-Math.abs(a-b),0)/k;return Math.min(a,b)-h*h*k*.25};
+const smax=(a,b,k)=>-smin(-a,-b,k);
+const ell=(x,y,z,a,b,c)=>{const p=x/a,q=y/b,r=z/c,k0=Math.sqrt(p*p+q*q+r*r),k1=Math.sqrt(p*p/a/a+q*q/b/b+r*r/c/c);return k1<1e-6?-Math.min(a,b,c):k0*(k0-1)/k1};
+const cap=(x,y,z,ax,ay,az,bx,by,bz,r)=>{const ux=bx-ax,uy=by-ay,uz=bz-az,px=x-ax,py=y-ay,pz=z-az;
+  const t=clamp((px*ux+py*uy+pz*uz)/(ux*ux+uy*uy+uz*uz),0,1);return Math.hypot(px-ux*t,py-uy*t,pz-uz*t)-r};
+function headSDF(x,y,z){ x=Math.abs(x);
+  let d=ell(x,y-6,z+5.2,8.2,10,11.2);
+  d=smin(d,ell(x,y+1.5,z+.6,6.6,8.6,6.1),2.5);
+  d=smin(d,cap(x,y,z,0,-8,3,0,-7.4,3.2,1.5),1.6);
+  d=smin(d,cap(x,y,z,0,3,5,0,-.6,6.9,.75),1);
+  d=smin(d,cap(x,y,z,.9,-1.2,5.6,1.1,-1.2,5.4,.6),.6);
+  d=smin(d,cap(x,y,z,.8,4.5,4.9,4,4.4,3.7,.6),1);
+  d=smin(d,cap(x,y,z,0,-3.75,5.3,1.8,-4.1,4.5,.45),.4);
+  d=smin(d,cap(x,y,z,0,-4.8,5.1,1.6,-4.6,4.5,.5),.4);
+  d=smax(d,-ell(x-3,y-2.7,z-5.6,1.5,.9,1.2),1);
+  d=smin(d,ell(x-3,y-2.6,z-3.2,1.2,1.0,1.15),.25);
+  d=smin(d,ell(x-8.3,y-1.3,z+3.4,.7,2.7,1.5),.6);
+  d=smin(d,cap(x,y,z,0,-5,-5.4,0,-22,-6.4,5.4),2.5);
+  d=smin(d,cap(x,y,z,0,-19,-5.5,15.6,-20,-5.5,3.6),4);
+  d=smin(d,ell(x,y+34,z+3.4,16.6,19,11.6),4);
+  return smin(d,cap(x,y,z,17.2,-20.5,-5.4,20.5,-47,-5.4,4.3),1.6); }
+
+// Surface nets: distance field -> smooth indexed mesh
+function meshSDF(f,lo,hi,h,aoR=1,shade=()=>1){
+  const n=[0,1,2].map(i=>Math.ceil((hi[i]-lo[i])/h)+1),[nx,ny,nz]=n,g=new Float32Array(nx*ny*nz);
+  const symmetric=Math.abs(lo[0]+hi[0])<1e-6; if(symmetric) lo=[-(nx-1)*h/2,lo[1],lo[2]];
+  for(let k=0;k<nz;k++)for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const o=i+nx*(j+ny*k); g[o]= symmetric&&i>nx/2 ? g[nx-1-i+nx*(j+ny*k)] : f(lo[0]+i*h,lo[1]+j*h,lo[2]+k*h); }
+  const id=new Int32Array(g.length).fill(-1),P=[],N=[],A=[],X=[],C=[0,1,nx,nx+1,nx*ny,nx*ny+1,nx*ny+nx,nx*ny+nx+1];
+  for(let k=0;k<nz-1;k++)for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){
+    const o=i+nx*(j+ny*k); let m=0; for(let c=0;c<8;c++) if(g[o+C[c]]<0) m|=1<<c; if(!m||m==255) continue;
+    let sx=0,sy=0,sz=0,ct=0;
+    for(let a=0;a<8;a++)for(const b of [1,2,4]) if(!(a&b)){ const va=g[o+C[a]],vb=g[o+C[a|b]]; if((va<0)==(vb<0)) continue;
+      const t=va/(va-vb); sx+=(a&1)+(b==1?t:0); sy+=(a>>1&1)+(b==2?t:0); sz+=(a>>2&1)+(b==4?t:0); ct++; }
+    const p=[lo[0]+(i+sx/ct)*h,lo[1]+(j+sy/ct)*h,lo[2]+(k+sz/ct)*h],e=h*.6;
+    const q=norm([f(p[0]+e,p[1],p[2])-f(p[0]-e,p[1],p[2]),f(p[0],p[1]+e,p[2])-f(p[0],p[1]-e,p[2]),f(p[0],p[1],p[2]+e)-f(p[0],p[1],p[2]-e)]);
+    id[o]=P.length/3; P.push(...p); N.push(...q);
+    A.push(clamp(f(p[0]+q[0]*aoR,p[1]+q[1]*aoR,p[2]+q[2]*aoR)/aoR,0,1)*shade(...p)); }
+  const S=[1,nx,nx*ny];
+  for(let k=1;k<nz-1;k++)for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){ const o=i+nx*(j+ny*k),v=g[o]<0;
+    for(let a=0;a<3;a++) if(v!=(g[o+S[a]]<0)){ const u=S[(a+1)%3],w=S[(a+2)%3],q=[id[o],id[o-u],id[o-u-w],id[o-w]];
+      if(q.every(t=>t>=0)) X.push(q[0],q[1],q[2],q[0],q[2],q[3]); } }
+  return {P,N,A,X}; }
+
+/* ============================================================
+   RENDERER: raw WebGL2, no libraries
+   ============================================================ */
+const glc=document.createElement('canvas'), gl=glc.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true});
+let prog,U={},meshes={};
+function initGL(){
+  if(!gl) throw new Error('This browser has WebGL 2 turned off, which the 3D bones need.');
+  const VS=`#version 300 es
+  in vec3 p,n; in float a; uniform mat4 M,P; uniform float ortho,jawW; out vec3 vN,vV; out float vA;
+  void main(){ vec3 q=p; q.x*=1.+jawW*(1.-smoothstep(151.,158.,p.y)); vec4 w=M*vec4(q,1.); vec3 s2=vec3(dot(M[0].xyz,M[0].xyz),dot(M[1].xyz,M[1].xyz),dot(M[2].xyz,M[2].xyz));
+    vN=mat3(M)*(n/s2); vV=ortho>.5?vec3(0,0,1):-w.xyz; vA=a; gl_Position=P*w; }`;
+  // Glass bone: see-through where it faces you, glowing where it turns away or folds into a ridge.
+  const FS=`#version 300 es
+  precision highp float; in vec3 vN,vV; in float vA; out vec4 o;
+  uniform vec3 deep,mid,rim; uniform float mode,dens;
+  void main(){ vec3 N=normalize(vN),V=normalize(vV); if(dot(N,V)<0.)N=-N; float d=clamp(dot(N,V),0.,1.),e=1.-d;
+    if(mode>1.5){ float l=max(dot(N,normalize(vec3(-.6,.55,.5))),0.),b=max(dot(N,normalize(vec3(.9,.1,-.1))),0.);
+      o=vec4(vec3(.03,.027,.036)+vec3(.34,.31,.35)*l*(.35+.65*vA)+vec3(.12,.10,.18)*b*b+vec3(.05)*e*e,1.); return; }
+    float ridge=clamp((vA-.5)*2.,-1.,1.), up=max(ridge,0.), pit=max(-ridge,0.);
+    if(mode>.5){ o=vec4((rim*pow(e,3.)*.20+mid*.016)*dens,0.); return; }
+    float l=.5+.5*dot(N,normalize(vec3(-.3,.65,.6)));
+    float edge=pow(e,2.6), a=clamp((.30+.10*pit+.42*edge)*min(dens,1.3),0.,.92);
+    vec3 c=mix(deep,mid,l*l*(1.-.5*pit))*a+rim*(edge*.92+up*up*.42*(.35+.65*l)+pow(l,10.)*.10)*dens; o=vec4(c,a); }`;
+  prog=gl.createProgram();
+  for(const [t,s] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){ const sh=gl.createShader(t); gl.shaderSource(sh,s); gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); gl.attachShader(prog,sh); }
+  ['p','n','a'].forEach((k,i)=>gl.bindAttribLocation(prog,i,k)); gl.linkProgram(prog); gl.useProgram(prog);
+  for(const k of ['M','P','ortho','deep','mid','rim','mode','dens','jawW']) U[k]=gl.getUniformLocation(prog,k); }
+function upload(m){ const v=gl.createVertexArray(); gl.bindVertexArray(v);
+  [[m.P,3],[m.N,3],[m.A,1]].forEach(([d,s],i)=>{gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,s,gl.FLOAT,false,0,0)});
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(m.X),gl.STATIC_DRAW);
+  gl.bindVertexArray(null); return {v,n:m.X.length}; }
+// list: [{mesh, M, dens}]. Nearest surface first, then every layer behind it as a faint glow.
+function drawXray(list,P,ortho,tint){
+  gl.useProgram(prog); gl.uniformMatrix4fv(U.P,false,P); gl.uniform1f(U.ortho,ortho?1:0);
+  gl.uniform3fv(U.deep,tint.deep); gl.uniform3fv(U.mid,tint.mid); gl.uniform3fv(U.rim,tint.rim);
+  const go=mode=>{gl.uniform1f(U.mode,mode); for(const o of list){ if(!o.mesh) continue; gl.uniformMatrix4fv(U.M,false,o.M); gl.uniform1f(U.dens,o.dens||1); gl.uniform1f(U.jawW,o.jawW||0);
+    gl.bindVertexArray(o.mesh.v); gl.drawElements(gl.TRIANGLES,o.mesh.n,gl.UNSIGNED_INT,0); }};
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
+  gl.colorMask(false,false,false,false); go(0); gl.colorMask(true,true,true,true);
+  gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA); go(0);
+  gl.disable(gl.DEPTH_TEST); gl.blendFunc(gl.ONE,gl.ONE); go(1); gl.disable(gl.BLEND); gl.depthMask(true); }
+function drawSkin(M,P){ gl.useProgram(prog); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.uniformMatrix4fv(U.P,false,P); gl.uniformMatrix4fv(U.M,false,M); gl.uniform1f(U.ortho,0); gl.uniform1f(U.mode,2); gl.uniform1f(U.jawW,0);
+  gl.bindVertexArray(meshes.head.v); gl.drawElements(gl.TRIANGLES,meshes.head.n,gl.UNSIGNED_INT,0); }
+function clearGL(){ gl.viewport(0,0,W,H); gl.clearColor(0,0,0,0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT); }
+function faceProj(){ const f=1/Math.tan(FOV/2),n=5,r=2000,m=new Float32Array(16); m[0]=f*H/W*(mirror?-1:1); m[5]=f; m[10]=(r+n)/(n-r); m[11]=-1; m[14]=2*r*n/(n-r); return m; }
+function handProj(){ const m=I4(); m[0]=2/W; m[5]=-2/H; m[10]=-1/(4*W); m[12]=-1; m[13]=1; return m; }
+
+/* ============================================================
+   STATE
+   ============================================================ */
+let mode='demo', mirror=false, video=null, stream=null, faceLM=null, handLM=null, bodyLM=null;
+let pose=null, jaw=0, landmarks=null, hands=[], lost=0;
+let torso=null, body=null, bodyLost=0;          // torso = bone space to camera space; body = arm joints on screen
+let wins=[], active=null, custom=null, arrange=true, jawLog=[];
+const resetWins=()=>{wins=[];active=null;gest=null;arrange=true};
+
+/* ---------- head space <-> screen ---------- */
+const pxPerCm = z => H/2/Math.tan(FOV/2)/z;
+const flip=()=>mirror?-1:1;
+function camToScreen(v){ const k=pxPerCm(Math.max(-v[2],5)); return [W/2+v[0]*k*flip(), H/2-v[1]*k, k]; }
+const toScreen=c=>camToScreen(apply(pose,c));
+
+// Two starting windows: half the face, and the chest and shoulders. After that they stay where you put them.
+function placeWindows(){ if(!pose||!torso) return; arrange=false; const s=ui(),m=14*s;
+  const c=toScreen([0,3,0]),top=toScreen([0,17,-4])[1],bot=toScreen([0,-9.5,3])[1],k=c[2];
+  const rect=(x,y,x2,y2)=>{ x=clamp(x,m,W-m);x2=clamp(x2,m,W-m);y=clamp(y,m+10*s,H-m);y2=clamp(y2,m,H-m); if(x2-x>50*s&&y2-y>50*s) wins.push({x,y,w:x2-x,h:y2-y}); };
+  rect(c[0],top,c[0]+17*k,bot);
+  const a=camToScreen(apply(torso,[-19,141,0])),b=camToScreen(apply(torso,[19,141,0])),y=Math.max(Math.min(a[1],b[1])-3*k,bot+16*s);
+  rect(Math.min(a[0],b[0]),y,Math.max(a[0],b[0]),y+27*k);
+  if(mode==='demo'&&hands[0]){ const h=hands[0],X=h.map(p=>p[0]),Y=h.map(p=>p[1]),w=Math.max(...X)-Math.min(...X); rect(Math.min(...X)+w*.2,Math.min(...Y)+w*.25,Math.max(...X)+w*.25,Math.max(...Y)-w*.1); }
+  active=wins[0]; }
+
+/* ============================================================
+   TRACKING: MediaPipe face, hands and body
+   ============================================================ */
+async function loadTracking(){
+  if(faceLM&&handLM&&bodyLM) return;
+  say('Loading face, hand and body tracking. The first time takes a few seconds.');
+  const {FilesetResolver,FaceLandmarker,HandLandmarker,PoseLandmarker}=await import(MP+'/vision_bundle.mjs');
+  const files=await FilesetResolver.forVisionTasks(MP+'/wasm');
+  const make=async(C,path,opt)=>{ let e; for(const delegate of ['GPU','CPU']) try{
+      return await C.createFromOptions(files,{baseOptions:{modelAssetPath:MODELS+path,delegate},runningMode:'VIDEO',...opt}); }catch(x){e=x} throw e; };
+  faceLM=await make(FaceLandmarker,'face_landmarker/face_landmarker/float16/1/face_landmarker.task',{numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true});
+  handLM=await make(HandLandmarker,'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',{numHands:2});
+  bodyLM=await make(PoseLandmarker,'pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',{numPoses:1,outputSegmentationMasks:true}); }
+let lastT=-1,lastStamp=0,tick=0;
+function track(){
+  if(video.readyState<2||video.currentTime===lastT) return; lastT=video.currentTime;
+  const ts=Math.max(performance.now(),lastStamp+1); lastStamp=ts;
+  useFace(faceLM.detectForVideo(video,ts));
+  if(tick++%3===0) useBody(bodyLM.detectForVideo(video,ts));     // shoulders move slowly, every third frame is plenty
+  useHands(handLM.detectForVideo(video,ts)); }
+function useFace(r){
+  const m=r.facialTransformationMatrixes?.[0]?.data;
+  if(!m){ if(++lost>8){pose=null;landmarks=null} if(lost===90) fit=newFit(); return; } lost=0;
+  if(!pose) pose=new Float32Array(m); else { // steady when still, quick when moving
+    const jump=Math.hypot(m[12]-pose[12],m[13]-pose[13])+12*Math.hypot(m[8]-pose[8],m[9]-pose[9],m[1]-pose[1]);
+    const k=clamp(.3+jump*.5,.3,1); for(let i=0;i<16;i++) pose[i]=mix(pose[i],m[i],k); }
+  landmarks=r.faceLandmarks[0];
+  const j=r.faceBlendshapes?.[0]?.categories.find(c=>c.categoryName==='jawOpen')?.score||0; jaw=mix(jaw,j,.5); fitHead(); }
+/* ---------- auto fit: measure the person, reshape the bones ---------- */
+const newFit=()=>({x:1,y:1,dx:0,dy:0,jaw:0,n:0, wide:0,mid:0,lift:0,m:0}); let fit=newFit();
+const autoFit=()=>mode==='live'&&$('auto').checked;
+// Settles in about a second, then drifts slowly so a bad frame never makes the bones jump
+const settle=(o,key,v,n)=>{o[key]=mix(o[key],v,Math.max(1/(n+1),.05))};
+const lmk=i=>[(mirror?1-landmarks[i].x:landmarks[i].x)*W,landmarks[i].y*H], gap2=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+function fitHead(){ if(!autoFit()) return; const u=len([pose[8],pose[9],pose[10]]);
+  if(Math.abs(pose[8]/u)>.38||Math.abs(pose[9]/u)>.45) return;                 // only measure when you roughly face the camera
+  const n=fit.n++, on=c=>toScreen(apply(headFit(),c)), ids=[33,133,159,145,362,263,386,374].map(lmk), eye=[0,1].map(a=>ids.reduce((s,p)=>s+p[a],0)/8);
+  const wide=(x,y,z)=>gap2(on([-x,y,z]),on([x,y,z]));
+  settle(fit,'x',clamp(fit.x*gap2(lmk(234),lmk(454))*FLESH.face/wide(7.1,157.6,.5),.8,1.45),n);
+  const o=toScreen([fit.dx,SKULL.to[1]+fit.dy,1.5]),k=o[2],vx=(eye[0]-o[0])/k*flip(),vy=-(eye[1]-o[1])/k,s2=u*u;
+  settle(fit,'dx',clamp(fit.dx+(vx*pose[0]+vy*pose[1])/s2,-1.5,1.5),n); settle(fit,'dy',clamp(fit.dy+(vx*pose[4]+vy*pose[5])/s2,-1.5,1.5),n);
+  if(jaw<.12){ settle(fit,'y',clamp(fit.y*(gap2(eye,lmk(152))-FLESH.chin*k)/gap2(o,on([0,150,6.4])),.8,1.35),n);
+    settle(fit,'jaw',clamp(gap2(lmk(172),lmk(397))*FLESH.jaw/wide(4.8,151.8,1)-1,-.12,.22),n); } }
+// Reads the person's outline: where the shoulders end on each side, and how high the skin is above the collarbones
+function fitBody(mask,L,k){ const w=mask.width,h=mask.height,d=mask.getAsFloat32Array(),q=w/W, is=(x,y)=>{x=Math.round(x*q);y=Math.round(y*q);return x>=0&&y>=0&&x<w&&y<h&&d[y*w+x]>.5};
+  const c=(L[11].x+L[12].x)/2*W, half=Math.abs(L[11].x-L[12].x)*W/2, tilt=(L[11].y-L[12].y)*H/((L[11].x-L[12].x)*W||1), cy=(L[11].y+L[12].y)/2*H;
+  if(half<20) return; const ends=[];
+  for(const i of [11,12]){ const dir=Math.sign(L[i].x*W-c)||1, el=L[i+2], up=(el.visibility??1)>.5&&(el.y-L[i].y)*H<half*.55; if(up) continue;     // skip a raised arm
+    const got=[]; for(const drop of [.05,.1,.16]){ let x=L[i].x*W; const y=j=>cy+(j-c)*tilt+drop*half*2; if(!is(x,y(x))) continue;
+      while(x>3&&x<W-3&&is(x,y(x))&&Math.abs(x-c)<half*2.2) x+=dir*2; if(x>3&&x<W-3&&Math.abs(x-c)<half*2.2) got.push(x); }
+    if(got.length) ends.push([dir,got.sort((a,b)=>a-b)[got.length>>1]]); }
+  const n=fit.m; if(ends.length){ const two=ends.length===2, mid=two?(ends[0][1]+ends[1][1])/2:c, hw=two?Math.abs(ends[0][1]-ends[1][1])/2:Math.abs(ends[0][1]-c);
+    settle(fit,'wide',clamp((hw/k-FLESH.side)/18.2,.75,1.7),n?n:0); settle(fit,'mid',clamp((mid-c)/k,-4,4),n); fit.m++; }
+  if(torso&&fit.m){ const up=[]; for(const sx of [1,-1]){ const v=apply(torso,[15.5*sx,142.2,-3]),kk=pxPerCm(-v[2]),x=W/2+v[0]*kk,y=H/2-v[1]*kk; if(x<4||x>W-4) continue;
+      let t=y-9*kk; if(is(x,t)) continue; while(t<H-3&&t<y+12*kk&&!is(x,t)) t+=2; if(t<H-3&&t<y+12*kk) up.push((y-t)/kk-FLESH.top); }
+    if(up.length) settle(fit,'lift',clamp(fit.lift+up.reduce((a,b)=>a+b)/up.length*.6,-9,9),fit.m); } }
+const ease=(old,m,k)=>old?old.map((v,i)=>mix(v,m[i],k)):m;
+// The ribcage hangs from your two shoulders: their tilt, turn and distance set its pose and size
+function useBody(r){
+  const mask=r.segmentationMasks?.[0]; try{ readBody(r,mask); } finally { mask?.close(); } }
+let bodyTick=0;
+function readBody(r,mask){
+  const L=r.landmarks?.[0],R=r.worldLandmarks?.[0],ok=i=>L&&(L[i].visibility??1)>.5;
+  if(!ok(11)||!ok(12)){ if(++bodyLost>6||!torso){body=null; hangTorso();} return; } bodyLost=0;
+  const dz=clamp((R[11].z-R[12].z)*100,-24,24), px=(L[11].x-L[12].x)*W, py=(L[11].y-L[12].y)*H;
+  const z=pose?-apply(pose,[0,-3,-6])[2]:pxPerCm(1)/(Math.hypot(px,py)/33), k=pxPerCm(z);
+  const mid=[((L[11].x+L[12].x)/2*W-W/2)/k,(H/2-(L[11].y+L[12].y)/2*H)/k,-z];
+  if(mask&&autoFit()&&(fit.m<6||bodyTick++%4===0)) fitBody(mask,L,k);
+  const X=[px/k,-py/k,-dz],on=autoFit()&&fit.m, turn=Math.max(Math.hypot(px,py)/k/Math.max(len(X),1),.6);
+  const wide=on?clamp(fit.wide/turn,.75,1.8):clamp(len(X)/30.5,.75,1.35); if(on){ mid[0]+=fit.mid; mid[1]+=fit.lift; }
+  setTorso(norm(X),mid,[wide,mix(1,wide,.6),mix(1,wide,.6)],.45);
+  const P=i=>{const p=L[i],w=R[i]; return [(mirror?1-p.x:p.x)*W,p.y*H,-(w.z-(R[11].z+R[12].z)/2)*100*k]};
+  const next={}; for(const [n,i] of [['l',11],['r',12]]) next[n]={s:P(i),e:ok(i+2)?P(i+2):null,w:ok(i+4)?P(i+4):null};
+  for(const n of 'lr') for(const q of 'sew') if(next[n][q]&&body?.[n]?.[q]) next[n][q]=ease(body[n][q],next[n][q],.55);
+  body=next; }
+function setTorso(X,mid,[sx,sy,sz],k){ const Y=norm(cross([0,0,1],X)),Z=cross(X,Y),c=[0,BONES.shoulder[1]+.6,BONES.shoulder[2]];
+  const o=mid.map((v,i)=>v-(X[i]*sx*c[0]+Y[i]*sy*c[1]+Z[i]*sz*c[2]));
+  torso=ease(torso,new Float32Array([...X.map(v=>v*sx),0,...Y.map(v=>v*sy),0,...Z.map(v=>v*sz),0,...o,1]),k); }
+// Shoulders out of view: hang the ribcage under the head instead
+function hangTorso(){ if(!pose){torso=null;return} const n=apply(pose,[0,-19,-6]),yaw=Math.atan2(pose[8],pose[10])*.35; setTorso([Math.cos(yaw),0,-Math.sin(yaw)],n,autoFit()?[fit.x,mix(1,fit.x,.6),mix(1,fit.x,.6)]:[1,1,1],.25); }
+
+function useHands(r){
+  const lm=r.landmarks||[],names=r.handednesses||r.handedness||[],prev=hands;
+  hands=lm.map((l,q)=>{ let h=l.map(p=>[(mirror?1-p.x:p.x)*W,p.y*H,-p.z*W]);
+    const old=prev.find(o=>Math.hypot(o[0][0]-h[0][0],o[0][1]-h[0][1])<W*.1);
+    if(old) h=h.map((p,i)=>p.map((v,a)=>mix(old[i][a],v,.65)));
+    const gap=Math.hypot(h[4][0]-h[8][0],h[4][1]-h[8][1])/Math.max(len(sub(h[0],h[9])),1), was=old?.closed||false;
+    h.closed=gap<(was?.42:.24); h.held=h.closed?(old?.held||0)+1:0;
+    h.left=names[q]?.[0]?.categoryName==='Right';                // MediaPipe names hands as if the picture were mirrored
+    h.pinch=[(h[4][0]+h[8][0])/2,(h[4][1]+h[8][1])/2]; return h; });
+  updatePinch(); }
+
+/* ============================================================
+   WINDOWS: they stay fixed on screen and you move through them.
+   Two-hand pinch = open one. One-hand pinch = drag a window or
+   a corner. Mouse and touch work the same way.
+   ============================================================ */
+const ui=()=>clamp(Math.min(W,H)/720,.6,2);
+let gest=null, armed=true, hover=null, drag=null;
+const box=(a,b)=>({x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),w:Math.abs(a[0]-b[0]),h:Math.abs(a[1]-b[1])});
+const corners=w=>[[w.x,w.y],[w.x+w.w,w.y],[w.x+w.w,w.y+w.h],[w.x,w.y+w.h]];
+const inside=(w,p)=>p[0]>w.x&&p[0]<w.x+w.w&&p[1]>w.y&&p[1]<w.y+w.h;
+function grabAt(p,reach){ for(const w of [...wins].reverse()){ const i=corners(w).findIndex(c=>Math.hypot(c[0]-p[0],c[1]-p[1])<reach); if(i>=0) return {w,fixed:corners(w)[(i+2)%4]}; }
+  const w=[...wins].reverse().find(q=>inside(q,p)); return w?{w,off:[p[0]-w.x,p[1]-w.y]}:null; }
+function dragTo(g,p){ if(g.fixed){ const r=box(g.fixed,p); if(r.w>30*ui()&&r.h>30*ui()) Object.assign(g.w,r); }
+  else { g.w.x=clamp(p[0]-g.off[0],-g.w.w*.7,W-g.w.w*.3); g.w.y=clamp(p[1]-g.off[1],0,H-g.w.h*.3); } active=g.w; }
+function addWindow(r){ const s=ui(); if(r.w<50*s||r.h<50*s) return;
+  // Drawing over an existing window replaces it, so they can never pile up in one spot
+  wins=wins.filter(w=>{ const ix=Math.max(0,Math.min(w.x+w.w,r.x+r.w)-Math.max(w.x,r.x)),iy=Math.max(0,Math.min(w.y+w.h,r.y+r.h)-Math.max(w.y,r.y)); return ix*iy<.5*Math.min(w.w*w.h,r.w*r.h); });
+  wins.push(active={x:r.x,y:r.y,w:r.w,h:r.h}); if(wins.length>MAX_WINDOWS) wins.shift(); }
+function updatePinch(){
+  const now=performance.now(), P=hands.filter(h=>h.held>=2).map(h=>h.pinch);
+  if(!hands.some(h=>h.closed)) armed=true;
+  if(gest?.two){ if(P.length===2){ gest.rect=box(P[0],P[1]); gest.t=now; }
+    else if(now-gest.t>250){ addWindow(gest.rect); gest=null; armed=false; } return; }    // open both hands before the next one
+  if(P.length===2&&armed){ gest={two:true,rect:box(P[0],P[1]),t:now}; return; }
+  if(gest){ if(P.length===1){ gest.p=P[0]; gest.t=now; dragTo(gest,P[0]); } else if(now-gest.t>200) gest=null; return; }
+  const one=hands.filter(h=>h.held>=6); if(armed&&P.length===1&&one.length===1){ const g=grabAt(P[0],44*ui()); if(g) gest={...g,p:P[0],t:now}; } }
+
+const at=e=>{const b=view.getBoundingClientRect();return [(e.clientX-b.left)/b.width*W,(e.clientY-b.top)/b.height*H]};
+const onX=(w,p)=>w&&p[0]>w.x+w.w-26*ui()&&p[0]<w.x+w.w&&p[1]>w.y&&p[1]<w.y+26*ui();
+view.addEventListener('pointerdown',e=>{ const p=at(e); view.setPointerCapture(e.pointerId);
+  if(hover&&onX(hover,p)){ wins=wins.filter(q=>q!==hover); if(active===hover) active=wins[0]||null; hover=null; return; }
+  const g=grabAt(p,14*ui()); drag=g||{from:p}; if(g) hover=active=g.w; });
+view.addEventListener('pointermove',e=>{ const p=at(e);
+  if(!drag){ const g=grabAt(p,14*ui()); hover=g?.w||null; view.style.cursor=!g?'crosshair':onX(g.w,p)?'pointer':g.fixed?((g.fixed[0]<p[0])===(g.fixed[1]<p[1])?'nwse-resize':'nesw-resize'):'move'; return; }
+  if(drag.w) dragTo(drag,p); else drag.rect=box(drag.from,p); });
+for(const n of ['pointerup','pointercancel']) view.addEventListener(n,()=>{ if(drag?.rect) addWindow(drag.rect); drag=null; });
+view.addEventListener('pointerleave',()=>{ if(!drag) hover=null; });
+
+/* ---------- opening demo: a turning bust and a hand, no camera ---------- */
+function demoPose(t){ const wide=W>H*1.5, side=!wide&&W>H*.9, s=Math.sin(t*.55);
+  pose=mul(mul(move(wide?9*W/H:side?17*W/H:3,wide?6:0,wide?-56:-72),mul(rotY(-.25+s*.38),rotX(.03+Math.sin(t*.4)*.05))),rotZ(Math.sin(t*.33)*.03));
+  jaw=.2+.2*Math.sin(t*.9); landmarks=null; torso=mul(pose,headFit()); body=null;
+  const S=H*(wide?.125:.07),bx=wide?W*.44:side?W*.36:W*.2,by=H*(wide?.42:.27),th=-.16+Math.sin(t*.7)*.08,pts=[[0,0,0]];
+  const fingers=[[-.30,.18,-.85,[.42,.36,.3]],[-.27,.93,-.2,[.46,.29,.24]],[0,1,-.02,[.52,.33,.26]],[.22,.94,.13,[.47,.31,.25]],[.42,.80,.32,[.37,.23,.22]]];
+  fingers.forEach(([x,y,a,l],f)=>{ let p=[x,y,0],b=a+Math.sin(t*1.1+f*.6)*.05,c=0; pts.push(p); l.forEach(q=>{c+=.1+.12*(1+Math.sin(t*1.1+f*.5));p=add(p,[Math.sin(b)*q*Math.cos(c),Math.cos(b)*q*Math.cos(c),Math.sin(c)*q]);pts.push(p)}); });
+  const c=Math.cos(th),s2=Math.sin(th),h=pts.map(([x,y,z])=>[bx+(x*c-y*s2)*S,by-(x*s2+y*c)*S,z*S]); h.left=false; h.pinch=[0,0]; hands=[h]; }
+
+/* ============================================================
+   POSING THE BONES
+   ============================================================ */
+const headFit=()=>{ const f=autoFit()?fit:{x:1,y:1,dx:0,dy:0},[a,b,c]=SKULL.size,[x,y,z]=SKULL.to; return mul(mul(move(x+f.dx,y+f.dy,z),scale(a*f.x,b*f.y,c*mix(1,f.x,.5))),move(...SKULL.from.map(v=>-v))); };
+function fitM(){ const k=+$('fs').value; return mul(move(0,2+ +$('fy').value,+$('fz').value),mul(mul(rotY($('fr').value*Math.PI/180),scale(k,k,k)),move(0,-2,0))); }
+function skullList(){ const page=mul(pose,fitM()),base=mul(page,headFit()),p=JAW_HINGE,swing=mul(mul(move(...p),rotX(jaw*JAW_OPEN)),move(-p[0],-p[1],-p[2])),open=mul(base,swing);
+  const out=[]; if(custom){ const a=apply(headFit(),p); out.push({mesh:custom.skull,M:page},{mesh:custom.jaw,M:mul(page,mul(mul(move(...a),rotX(jaw*JAW_OPEN)),move(-a[0],-a[1],-a[2])))}); }
+  else out.push({mesh:meshes.skull,M:base,jawW:autoFit()?fit.jaw:0},{mesh:meshes.up,M:base,jawW:autoFit()?fit.jaw:0,dens:1.05},{mesh:meshes.jaw,M:open,jawW:autoFit()?fit.jaw:0},{mesh:meshes.lo,M:open,jawW:autoFit()?fit.jaw:0,dens:1.05});
+  // Neck: each vertebra is shared between the head and the ribcage, so it bends when you do
+  if(torso) for(let i=1;i<8;i++){ const t=i/8; out.push({mesh:meshes['c'+i],M:base.map((v,q)=>mix(v,torso[q],t*t*(3-2*t))),dens:.8}); }
+  return out; }
+const torsoList=()=>[{mesh:meshes.torso,M:torso,dens:.85},{mesh:meshes.cart,M:torso,dens:.45}];
+
+// Bone from a to b. Bones are stored as left-side ones, x toward the thumb side, z toward the palm or front.
+const colM=(x,y,z,a)=>new Float32Array([...x,0,...y,0,...z,0,...a,1]), times=(v,k)=>v.map(q=>q*k), flat=(v,y)=>add(v,y,-(v[0]*y[0]+v[1]*y[1]+v[2]*y[2]));
+const hand01=left=>(left?1:-1)*(mirror?1:-1);                     // which way round a hand is on screen
+function byFront(a,b,front,left,r){ const y=sub(b,a),u=norm(y),z=norm(flat(front,u)),x=times(cross(u,z),-hand01(left)); return colM(times(x,r),y,times(z,r),a); }
+function bySide(a,b,side,left,r){ const y=sub(b,a),u=norm(y),x=norm(flat(side,u)),z=times(cross(u,x),hand01(left)); return colM(times(x,r),y,times(z,r),a); }
+function handList(h,left){ const S=len(sub(h[9],h[0])),u=norm(sub(h[9],h[0])),v=norm(flat(sub(h[5],h[17]),u)),n=times(cross(u,v),hand01(left)),out=[];
+  out.push({mesh:meshes.carpals,M:colM(times(v,S),times(u,S),times(n,S),h[0])});
+  for(let f=0;f<5;f++){ const b=BONES.bases[f],base=add(add(add(h[0],v,b[0]*S),u,b[1]*S),n,b[2]*S);
+    const j=f?[base,h[f*4+1],h[f*4+2],h[f*4+3],h[f*4+4]]:[base,h[2],h[3],h[4]];
+    for(let i=0;i<j.length-1;i++) out.push({mesh:meshes['h'+f+i],M:f?bySide(j[i],j[i+1],v,left,S):byFront(j[i],j[i+1],n,left,S)}); }
+  return {out,S,u,n}; }
+// Arms and hands are posed on screen, in pixels, so wrists always meet the forearms
+let limbs={};
+function limbLists(){ const lists=[],arms={};
+  if(torso) for(const [n,sx] of [['l',1],['r',-1]]){ const o=apply(torso,[0,138,0]),k=pxPerCm(Math.max(-o[2],5)),q=(len([torso[0],torso[1],torso[2]])+len([torso[4],torso[5],torso[6]]))/2;
+    const P=c=>{const v=apply(torso,[c[0]*sx,c[1],c[2]]),s=camToScreen(v);return [s[0],s[1],(v[2]-o[2])*k]};
+    const b=body?.[n],front=[torso[8]*flip(),-torso[9],torso[10]]; arms[n]={s:P([BONES.shoulder[0]-.8,BONES.shoulder[1],BONES.shoulder[2]]),e:b?.e||null,w:b?.w||null,k:k*q,front,left:sx>0};
+    if(!b) arms[n].w=P(BONES.wrist); if(!arms[n].e) arms[n].e=P(BONES.elbow);     // elbow out of view: let the arm hang
+  }
+  limbs=arms;
+  for(const h of hands){ let best=null,bd=W*.16; if(body) for(const a of Object.values(arms)) if(a.w&&!a.hand){ const d=Math.hypot(a.w[0]-h[0][0],a.w[1]-h[0][1]); if(d<bd){bd=d;best=a} }
+    const left=best?best.left:h.left,{out,S,u,n}=handList(h,left),r=S/BONES.S; let e=add(h[0],u,-r*BONES.fore);
+    if(best){ best.hand=true; if(best.e) e=[best.e[0],best.e[1],clamp(best.e[2]-best.w[2],-r*20,r*20)+h[0][2]]; }
+    out.push({mesh:meshes.forearm,M:byFront(e,h[0],n,left,r)}); lists.push(out); }
+  for(const a of Object.values(arms)){ const out=[]; if(a.e){ const full=a.k*BONES.upper,d=Math.hypot(a.e[0]-a.s[0],a.e[1]-a.s[1]),el=[a.e[0],a.e[1],a.s[2]+Math.sqrt(Math.max(0,full*full-d*d))];   // a short-looking arm is pointing at you
+    out.push({mesh:meshes.humerus,M:byFront(a.s,el,a.front,a.left,a.k)}); if(a.w&&!a.hand) out.push({mesh:meshes.forearm,M:byFront(a.e,a.w,a.front,a.left,a.k)}); }
+    if(out.length) lists.unshift(out); }
+  return lists; }
+
+/* ============================================================
+   COLOUR: one bone colour and one aura colour drive everything
+   ============================================================ */
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+function look(){ const b=rgb($('bone').value),a=rgb($('auraC').value);
+  return {deep:b.map((v,i)=>v*.50+a[i]*.05), mid:b.map(v=>v), rim:b.map(v=>mix(v,1,.45)), aura:$('auraC').value}; }
+/* ---------- the spirit body: a soft shape drawn around the bones, then shaded like a ghost ---------- */
+const shape=document.createElement('canvas'), sctx=shape.getContext('2d'), ghost=document.createElement('canvas'), g2=ghost.getContext('webgl2',{alpha:true,premultipliedAlpha:true});
+let G=null;
+function initGhost(){ const g=g2, VS=`#version 300 es
+  out vec2 uv; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); uv=p*.5+.5; gl_Position=vec4(p,0.,1.); }`;
+  const make=fs=>{ const p=g.createProgram(); for(const [t,s] of [[g.VERTEX_SHADER,VS],[g.FRAGMENT_SHADER,'#version 300 es\nprecision highp float; in vec2 uv; out vec4 o;'+fs]]){ const sh=g.createShader(t); g.shaderSource(sh,s); g.compileShader(sh); if(!g.getShaderParameter(sh,g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(sh)); g.attachShader(p,sh); }
+    g.linkProgram(p); const u={}; for(let i=0;i<g.getProgramParameter(p,g.ACTIVE_UNIFORMS);i++){ const n=g.getActiveUniform(p,i).name; u[n]=g.getUniformLocation(p,n); } return {p,u}; };
+  const blur=make(`uniform sampler2D s; uniform vec2 d; uniform float grow; void main(){ float a=0.,w=0.; for(int i=-8;i<=8;i++){ float x=float(i)/3.2,k=exp(-.5*x*x); a+=k*texture(s,uv+d*x).r; w+=k; } a/=w; if(grow>.5) a=smoothstep(0.,.36,a); o=vec4(a); }`);
+  const paint=make(`uniform sampler2D near,mid,far; uniform vec3 aura; uniform vec2 px; uniform float t,power,wave;
+  float h(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
+  float ns(vec2 x){ vec2 i=floor(x),f=fract(x); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+  void main(){
+    vec2 q=uv/px/wave;                                                              // position in "body" units, so the ripple scales with you
+    vec2 drift=vec2(ns(q*.10+vec2(0,-t*.32))-.5,ns(q*.10+vec2(9.,-t*.27))-.5);      // slow ripple that rises like smoke
+    vec2 p=uv+drift*px*wave*.6, far_=uv+drift*px*wave*7.;
+    float n=texture(near,p).r, m=texture(mid,p).r, g=texture(far,far_).r;
+    float body=smoothstep(.44,.56,n), core=smoothstep(.45,1.,m);
+    vec2 e=px*1.5, grad=vec2(texture(mid,p+vec2(e.x,0)).r-texture(mid,p-vec2(e.x,0)).r,texture(mid,p+vec2(0,e.y)).r-texture(mid,p-vec2(0,e.y)).r);
+    vec2 nrm=-grad/(length(grad)+1e-3);
+    float line=exp(-pow((n-.55)/.13,2.)), band=smoothstep(.45,.62,m)*(1.-smoothstep(.70,.88,m));
+    float shine=pow(max(dot(nrm,normalize(vec2(-.6,.8))),0.),5.)*band*body, under=pow(max(dot(nrm,normalize(vec2(.7,-.7))),0.),4.)*band*body;
+    vec3 pale=mix(aura,vec3(1.,.95,.96),.58), deep=mix(aura*aura,aura,.65);
+    float a=body*mix(.58,.46,core); vec3 c=mix(mix(aura,pale,.35),deep,core)*a+aura*body*.10;     // milky at the edge, clearer and deeper inside
+    c+=pale*(line*.55+shine*.60+under*.16); a+=line*.42+shine*.45;
+    float out_=(1.-body)*pow(g,1.25)*(.8+.4*ns(q*.35+vec2(3.,-t*.8)));               // glow that thins into wisps
+    c+=mix(aura,pale,g*.12)*out_*1.35; a+=out_*.80;
+    c+=(h(uv/px+t)-.5)/200.*step(.004,a);
+    o=clamp(vec4(c,a),0.,1.)*power; o.rgb=max(o.rgb,0.); }`);
+  const tex=()=>{ const x=g.createTexture(); g.bindTexture(g.TEXTURE_2D,x); for(const [k,v] of [[g.TEXTURE_MIN_FILTER,g.LINEAR],[g.TEXTURE_MAG_FILTER,g.LINEAR],[g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE],[g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D,k,v); return x; };
+  g.bindVertexArray(g.createVertexArray()); G={blur,paint,src:tex(),tmp:tex(),near:tex(),mid:tex(),far:tex(),fb:g.createFramebuffer(),w:0,h:0}; }
+// The aura grows straight out of the bones on screen: make them solid, blur, and keep an even margin around them
+function drawShape(){ const c=sctx,w=shape.width,h=shape.height; c.globalCompositeOperation='copy'; c.imageSmoothingQuality='high'; c.drawImage(glc,0,0,w,h);
+  c.globalCompositeOperation='source-over'; for(let i=0;i<3;i++) c.drawImage(shape,0,0);          // see-through bone becomes solid
+  c.globalCompositeOperation='source-in'; c.fillStyle='#fff'; c.fillRect(0,0,w,h); c.globalCompositeOperation='destination-over'; c.fillStyle='#000'; c.fillRect(0,0,w,h); }
+function makeAura(color,spread,power,t){ const g=g2; if(!G) initGhost(); const w=shape.width,hh=shape.height;
+  const ref=pose?toScreen([0,0,0])[2]*unitOf(pose):torso?pxPerCm(Math.max(-apply(torso,[0,138,0])[2],5)):hands[0]?len(sub(hands[0][9],hands[0][0]))/BONES.S:12, k=ref*w/W;     // shape pixels per cm
+  drawShape();
+  if(G.w!==w||G.h!==hh){ G.w=w;G.h=hh; for(const x of ['tmp','near','mid','far']){ g.bindTexture(g.TEXTURE_2D,G[x]); g.texImage2D(g.TEXTURE_2D,0,g.RGBA8,w,hh,0,g.RGBA,g.UNSIGNED_BYTE,null); } }
+  g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,true); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D,G.src); g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,shape);
+  g.useProgram(G.blur.p); g.uniform1i(G.blur.u.s,0); g.viewport(0,0,w,hh); g.bindFramebuffer(g.FRAMEBUFFER,G.fb);
+  const pass=(from,to,dx,dy,grow=0)=>{ g.uniform1f(G.blur.u.grow,grow); g.bindTexture(g.TEXTURE_2D,G[from]); g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,G[to],0); g.uniform2f(G.blur.u.d,dx/w,dy/hh); g.drawArrays(g.TRIANGLES,0,3); };
+  for(const [from,to,cm] of [['src','near',.35+spread*1.4],['near','mid',.9],['mid','far',1.2+spread*3.6]]){ pass(from,'tmp',cm*k,0); pass('tmp',to,0,cm*k,from==='src'?1:0); }
+  g.bindFramebuffer(g.FRAMEBUFFER,null); g.viewport(0,0,ghost.width,ghost.height); g.useProgram(G.paint.p); ['near','mid','far'].forEach((n,i)=>{ g.activeTexture(g.TEXTURE0+i); g.bindTexture(g.TEXTURE_2D,G[n]); g.uniform1i(G.paint.u[n],i); });
+  g.uniform3fv(G.paint.u.aura,rgb(color)); g.uniform2f(G.paint.u.px,1/w,1/hh); g.uniform1f(G.paint.u.t,calm?0:t); g.uniform1f(G.paint.u.power,power); g.uniform1f(G.paint.u.wave,k); g.drawArrays(g.TRIANGLES,0,3);
+  return ghost; }
+const unitOf=m=>Math.hypot(m[0],m[1],m[2]);
+
+/* ============================================================
+   SPARKLES: flowers and leaves resting on the bones, petals
+   drifting off them, and small twinkles in the air around them
+   ============================================================ */
+const PASTEL=['#aeeaf2','#b9a6f7','#ffc48f','#b8f2cf','#ffffff','#9db8ff'];
+const DRIFT=.9;            // petals: how quickly they fall
+// Where things rest, in bone space (cm). [x across, y up, z forward]
+const REST={ head:[[-6.6,165,-4],[5.2,169,-2],[-2,171.6,-1],[7,158.5,-1],[-4.6,151.6,2],[3.2,150.2,5]],
+  torso:[[-13.5,142.6,-2],[8,141.2,3],[14.5,142,-3],[-5,140,5],[-11.6,131,5],[10.8,134,4],[12.8,125,4],[-9.5,123,8],[1.5,137,8],[-2,127,11],[4.5,120,10],[-12.4,117,3]] };
+const art=(()=>{ const made={}, draw={
+    flower(g,r){ for(let i=0;i<8;i++){ g.save(); g.rotate(i*Math.PI/4+Math.sin(i*5)*.09); g.beginPath(); g.ellipse(0,-r*.56,r*.15,r*(.36+.06*Math.sin(i*3)),0,0,7); g.fill(); g.restore(); } g.beginPath(); g.arc(0,0,r*.2,0,7); g.fill(); },
+    bloom(g,r){ for(let i=0;i<5;i++){ g.save(); g.rotate(i*Math.PI*.4+Math.sin(i*4)*.08); g.beginPath(); g.ellipse(0,-r*.48,r*.25,r*.38,0,0,7); g.fill(); g.restore(); } g.globalAlpha=.75; g.fillStyle='#fff'; g.beginPath(); g.arc(0,0,r*.15,0,7); g.fill(); },
+    leaf(g,r){ g.beginPath(); g.moveTo(0,-r*.9); g.quadraticCurveTo(r*.62,-r*.1,0,r*.9); g.quadraticCurveTo(-r*.5,0,0,-r*.9); g.fill(); g.globalAlpha=.6; g.strokeStyle='#fff'; g.lineWidth=r*.06; g.beginPath(); g.moveTo(0,-r*.6); g.quadraticCurveTo(r*.08,0,0,r*.7); g.stroke(); },
+    petal(g,r){ g.beginPath(); g.ellipse(0,0,r*.34,r*.72,.15,0,7); g.fill(); },
+    star(g,r){ const h=g.createRadialGradient(0,0,0,0,0,r); h.addColorStop(0,'rgba(255,255,255,.75)'); h.addColorStop(.25,'rgba(255,170,215,.28)'); h.addColorStop(1,'rgba(255,170,215,0)'); const c=g.fillStyle; g.fillStyle=h; g.fillRect(-r,-r,2*r,2*r); g.fillStyle=c;
+      g.beginPath(); for(let i=0;i<4;i++){ const a=i*Math.PI/2; g.lineTo(Math.cos(a)*r*.95,Math.sin(a)*r*.95); g.quadraticCurveTo(0,0,Math.cos(a+Math.PI/2)*r*.95,Math.sin(a+Math.PI/2)*r*.95); } g.fill(); } };
+  return (kind,color)=>made[kind+color]||=(()=>{ const c=document.createElement('canvas'); c.width=c.height=96; const g=c.getContext('2d'); g.translate(48,48); g.fillStyle=color; if(kind!=='star'){g.shadowColor=color;g.shadowBlur=5} draw[kind](g,42); return c; })(); })();
+const pick=a=>a[Math.random()*a.length|0], calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function stamp(kind,color,x,y,r,turn,alpha){ ctx.globalAlpha=alpha; ctx.setTransform(Math.cos(turn)*r/42,Math.sin(turn)*r/42,-Math.sin(turn)*r/42,Math.cos(turn)*r/42,x,y); ctx.drawImage(art(kind,color),-48,-48); }
+// Every resting spot on screen right now: [x, y, pixels per cm, is it a hand]
+function spots(){ const out=[]; if(pose){ const M=mul(mul(pose,fitM()),headFit()); for(const c of REST.head) out.push(camToScreen(apply(M,c))); }
+  if(torso) for(const c of REST.torso) out.push(camToScreen(apply(torso,c)));
+  for(const a of Object.values(limbs)) if(a.e&&torso){ for(const t of [.35,.97]) out.push([mix(a.s[0],a.e[0],t),mix(a.s[1],a.e[1],t),a.k]); if(a.w) out.push([mix(a.e[0],a.w[0],.6),mix(a.e[1],a.w[1],.6),a.k]); }
+  for(const h of hands){ const k=len(sub(h[9],h[0]))/BONES.S; for(const i of [0,5,17,3]) out.push([h[i][0],h[i][1],k*.8,false]); for(const i of [4,8,12,16,20]) out.push([h[i][0],h[i][1],k*.8,true]); }
+  return out; }
+let bits=[], lastSpark=0, owed=0, owedStar=0;
+function drawSparkles(t,list){ const amount=+$('sparkle').value, dt=clamp(t-lastSpark,0,.1); lastSpark=t; if(!amount){bits=[];return}
+  const all=spots(), seen=all.filter(p=>list.some(r=>inside(r,p)));
+  const KIND=['flower','leaf','bloom','leaf','bloom','flower','leaf'];
+  all.forEach((p,i)=>{ if(p[3]||(i*.618)%1>.25+amount*.75) return; const kind=KIND[i%7], color=kind==='leaf'?PASTEL[3]:PASTEL[(i*5+(i>>2))%3===0?0:(i*5+(i>>2))%3===1?1:2], big=(i*.37)%1;     // same flower always grows in the same spot
+    stamp(kind,color,p[0],p[1],p[2]*(.75+big*.8)*(1+.06*Math.sin(t*1.6+i*2)),i*1.7+.14*Math.sin(t*.9+i),.95); });
+  if(seen.length&&!calm){ const from=seen.filter(p=>p[3]);
+    for(owed+=dt*amount*16;owed>=1;owed--){ const p=from.length&&Math.random()<.6?pick(from):pick(seen),k=p[2]; bits.push({kind:pick(['petal','petal','petal','leaf','bloom']),color:pick(PASTEL),x:p[0]+(Math.random()-.5)*k*2,y:p[1],vx:(Math.random()-.5)*k*1.6,vy:k*(1.5+Math.random()*2.5)*DRIFT,r:k*(.28+Math.random()*.38),a:Math.random()*6,s:(Math.random()-.5)*2.4,life:0,max:2.6+Math.random()*2.4}); }
+    for(owedStar+=dt*amount*22;owedStar>=1;owedStar--){ const p=pick(seen),k=p[2],a=Math.random()*7,d=k*(1+Math.random()*5.5); bits.push({kind:'star',color:Math.random()<.65?'#ffffff':pick(PASTEL),x:p[0]+Math.cos(a)*d,y:p[1]+Math.sin(a)*d,vx:0,vy:-k*.5,r:k*(.45+Math.random()*1.05),a:Math.random()*.5,s:.4,life:0,max:.6+Math.random()*.9}); } }
+  bits=bits.filter(b=>(b.life+=dt)<b.max).slice(-260);
+  for(const b of bits){ const q=b.life/b.max; b.a+=b.s*dt; b.y+=b.vy*dt; b.x+=(b.vx+Math.sin(b.life*2.2+b.s*9)*b.r*1.6)*dt;
+    if(b.kind==='star'){ const f=Math.sin(q*Math.PI); stamp('star',b.color,b.x,b.y,b.r*(.3+.7*f),b.a,f); } else stamp(b.kind,b.color,b.x,b.y,b.r,b.a,Math.min(1,q*8,(1-q)*2.5)); }
+  ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=1; }
+
+/* ============================================================
+   HAIR: long anime-style hair with blunt bangs.
+   Each lock is a chain of points. The first few sit on the scalp;
+   the rest are simulated: they keep their momentum when you move,
+   fall with gravity, are pulled softly back into style, never
+   stretch, and slide over the skull, shoulders and ribs.
+   Method: Follow The Leader (Mueller et al. 2012) for length, plus
+   global and local shape pulls as in AMD TressFX (Han, Harada 2012).
+   ============================================================ */
+const HAIR={gravity:620, drag:.11, breeze:34, rootHold:.26, tipHold:.007, shape:.035, carry:.88};   // more drag = heavier, more hold = stiffer
+const SCALP={c:[0,162.4,-2.1], r:[8.5,10,10.9]};                                                       // cm, in bone space
+const BUMPS={head:[[[0,162.4,-2.1],[8.1,9.5,10.3]],[[0,154.6,2],[6,6.2,6.6]],[[0,148,-3],[4.6,9,4.6]]],   // what hair slides over
+  torso:[[[0,138.2,-2.6],[17,4.2,4.4]],[[0,124,.6],[15,22,12]]]};
+const NP=6, NS=12, NJ=NP+NS, RING=6;                                                                    // points on scalp, free points
+let locks=null, hx=null, hp=null, hg=null, hairM=null, hairT=0, hairOwed=0, hairLen=-1, hairGL=null;
+function makeLocks(len){ let s=7; const rnd=()=>(s=(s*16807)%2147483647)/2147483647; locks=[]; const D=Math.PI/180;
+  const put=(kind,phi,end,length,w,lift,flare,fwd)=>locks.push({kind,phi:phi*D,end:end*D,seg:length/NS,w,lift,flare,fwd,rnd:rnd()});
+  for(let i=0;i<13;i++) put(0,-54+9*i+(rnd()-.5)*3,58+rnd()*4,7.4+rnd()*1.1+Math.abs(i-6)*.25,1.55+rnd()*.35,.15+rnd()*.35,0,0);      // bangs
+  for(const d of [-1,1]) for(let i=0;i<5;i++) put(1,d*(56+i*7+rnd()*3),84+rnd()*8,(19+30*len)*(.82+rnd()*.24),1.35+rnd()*.4,.25+rnd()*.4,.02+rnd()*.03,.34-.03*i);   // side locks, in front of the shoulders
+  for(let i=0;i<25;i++) put(2,92+i*7.33+(rnd()-.5)*4,92+rnd()*10,(27+42*len)*(.88+rnd()*.2),1.9+rnd()*.5,.1+rnd()*.45,+.10+rnd()*.08,-.16);  // long back
+  for(let i=0;i<15;i++) put(3,98+i*11.7+(rnd()-.5)*5,96,(24+38*len)*(.85+rnd()*.2),2.2,-.35,.05+rnd()*.04,-.16);                         // underlayer
+  hx=new Float32Array(locks.length*NJ*3); hp=new Float32Array(hx.length); hg=new Float32Array(hx.length); hairM=null; }
+const turn3=(m,v)=>[m[0]*v[0]+m[4]*v[1]+m[8]*v[2],m[1]*v[0]+m[5]*v[1]+m[9]*v[2],m[2]*v[0]+m[6]*v[1]+m[10]*v[2]];
+// Where every point would rest: over the scalp from the crown, then hanging with a little flare
+function styleHair(M){ const size=unitOf(M), down=norm(turn3(M,[0,-1,0])), front=norm(turn3(M,[0,0,1])); let o=0;
+  for(const k of locks){ const sp=Math.sin(k.phi),cp=Math.cos(k.phi),r=SCALP.r.map(v=>v+k.lift),on=th=>apply(M,[SCALP.c[0]+r[0]*Math.sin(th)*sp,SCALP.c[1]+r[1]*Math.cos(th),SCALP.c[2]+r[2]*Math.sin(th)*cp]);
+    const out=k.out=norm(turn3(M,[sp,0,cp])); let p=null; k.len=k.seg*size;
+    for(let j=0;j<NJ;j++,o+=3){
+      if(j<NP) p=on(mix(.07,k.end,j/(NP-1)));
+      else if(k.kind===0){ const q=on(k.end+(j-NP+1)*k.seg/9.6), d=norm(sub(q,p)); p=add(p,d,k.len); }          // bangs follow the forehead
+      else { const s=(j-NP+1)/NS, w=Math.min(1,s*2.2), d=[0,1,2].map(a=>mix(down[a],a===1?-1:0,w)+out[a]*k.flare*(s<.8?1:.2)+front[a]*k.fwd*(1-s*.6)); p=add(p,norm(d),k.len); }
+      hg[o]=p[0];hg[o+1]=p[1];hg[o+2]=p[2]; } } }
+function inverse(m){ const [a,b,c,,d,e,f,,g,h,i]=m,A=e*i-f*h,B=f*g-d*i,C=d*h-e*g,q=1/(a*A+b*B+c*C); return [A*q,(c*h-b*i)*q,(b*f-c*e)*q,B*q,(a*i-c*g)*q,(c*d-a*f)*q,C*q,(b*g-a*h)*q,(a*e-b*d)*q]; }
+// Push points out of an egg shape that moves with the head or the ribcage
+function bump(list,M,o){ const n=M.inv||(M.inv=inverse(M)); for(const [c,r] of list){ const x=hx[o]-M[12],y=hx[o+1]-M[13],z=hx[o+2]-M[14];
+    const u=(n[0]*x+n[3]*y+n[6]*z-c[0])/r[0],v=(n[1]*x+n[4]*y+n[7]*z-c[1])/r[1],w=(n[2]*x+n[5]*y+n[8]*z-c[2])/r[2],d=u*u+v*v+w*w; if(d>=1||d<1e-6) continue;
+    const k=1/Math.sqrt(d),X=c[0]+u*k*r[0],Y=c[1]+v*k*r[1],Z=c[2]+w*k*r[2];
+    hx[o]=M[0]*X+M[4]*Y+M[8]*Z+M[12]; hx[o+1]=M[1]*X+M[5]*Y+M[9]*Z+M[13]; hx[o+2]=M[2]*X+M[6]*Y+M[10]*Z+M[14];
+    for(let a=0;a<3;a++) hp[o+a]=mix(hp[o+a],hx[o+a],.25); } }                                         // a little friction where it touches
+function stepHair(t){ const len=+$('hairLen').value; if(!locks||len!==hairLen){ hairLen=len; makeLocks(len); }
+  const M=mul(mul(pose,fitM()),headFit()), dt=t-hairT; hairT=t;
+  if(!hairM||dt<0||dt>.6||Math.hypot(M[12]-hairM[12],M[13]-hairM[13],M[14]-hairM[14])>45){ styleHair(M); hx.set(hg); hp.set(hg); hairM=M; hairOwed=0; for(let i=0;i<40;i++) tickHair(M,t,0); return; }
+  hairOwed=Math.min(hairOwed+dt,.1); const n=Math.floor(hairOwed*60); if(!n) return; hairOwed-=n/60; const from=hairM;
+  for(let i=1;i<=n;i++) tickHair(from.map((v,q)=>mix(v,M[q],i/n)),t-dt+dt*i/n,1); hairM=M; }
+function tickHair(M,t,air){ styleHair(M); const h2=1/3600, T=torso; if(T) T.inv=null; let o=0;
+  const gust=air&&!calm?HAIR.breeze*h2:0;
+  for(let l=0;l<locks.length;l++){ const k=locks[l],base=l*NJ*3,bang=k.kind===0;
+    for(let j=0;j<NP;j++) for(let a=0;a<3;a++){ o=base+j*3+a; hp[o]=hx[o]; hx[o]=hg[o]; }
+    let px=0,py=0,pz=0;
+    for(let j=NP;j<NJ;j++){ o=base+j*3; const s=(j-NP)/(NS-1), hold=bang?mix(.34,.10,s):mix(HAIR.rootHold,HAIR.tipHold*(k.kind===1?2.2:1),Math.sqrt(s)), keep=1-(bang?.16:HAIR.drag), local=bang?.12:HAIR.shape*(1-s*.6);
+      const wind=gust*s*Math.sin(t*1.3+k.phi*2+s*2.5)+gust*.6*s*Math.sin(t*2.9+k.rnd*6);
+      for(let a=0;a<3;a++){ const x=hx[o+a],g=a===1?-HAIR.gravity*h2*(bang?.3:1):a===0?wind:wind*.5; let y=x+(x-hp[o+a])*keep+g; hp[o+a]=x; y+=(hg[o+a]-y)*hold; y+=(hx[o-3+a]+hg[o+a]-hg[o-3+a]-y)*local; hx[o+a]=y; }
+      bump(BUMPS.head,M,o); if(T&&!bang) bump(BUMPS.torso,T,o);
+      const dx=hx[o]-hx[o-3],dy=hx[o+1]-hx[o-2],dz=hx[o+2]-hx[o-1],f=k.len/(Math.hypot(dx,dy,dz)||1); px=dx*(f-1);py=dy*(f-1);pz=dz*(f-1);
+      hx[o]+=px;hx[o+1]+=py;hx[o+2]+=pz;
+      if(j>NP){ hp[o-3]+=px*HAIR.carry*.5;hp[o-2]+=py*HAIR.carry*.5;hp[o-1]+=pz*HAIR.carry*.5; } } } }     // hand the correction back so lengths hold without fake energy
+
+function initHair(){ const VS=`#version 300 es
+  layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec3 k; layout(location=3) in vec4 d; uniform mat4 P; out vec3 vN,vK,vV; out vec4 vD;
+  void main(){ vN=n; vK=k; vV=-p; vD=d; gl_Position=P*vec4(p,1.); }`, FS=`#version 300 es
+  precision highp float; in vec3 vN,vK,vV; in vec4 vD; uniform vec3 tint; out vec4 o;                    // vD: along the lock, across it, lock's own number, how far inside
+  void main(){ vec3 N=normalize(vN),V=normalize(vV),K=normalize(vK); if(dot(N,V)<0.) N=-N; vec3 L=normalize(vec3(-.35,.75,.55)),H=normalize(L+V);
+    float lit=smoothstep(.40,.66,.5+.5*dot(N,L)+(vD.z-.5)*.16), in_=vD.w*(1.-.30*vD.x);
+    vec3 shade=tint*vec3(.84,.66,.76), dark=tint*vec3(.40,.25,.35), c=mix(shade,tint,lit); c=mix(c,dark,in_*.88);
+    float strand=sin(vD.y*8.+vD.z*40.)*.5+.5; c*=1.-.13*smoothstep(.72,1.,strand);
+    float ring=abs(dot(K,H)+(vD.z-.5)*.13+.035*sin(vD.y*11.+vD.z*30.)); c=mix(c,mix(tint,vec3(1.),.72),smoothstep(.13,.05,ring)*(1.-in_)*(1.-smoothstep(.30,.50,vD.x))*.75);
+    c=mix(c,dark*.8,smoothstep(.62,.95,1.-dot(N,V))*.55); o=vec4(c,1.)*.97; }`;
+  const p=gl.createProgram(); for(const [t,s] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){ const sh=gl.createShader(t); gl.shaderSource(sh,s); gl.compileShader(sh); if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); gl.attachShader(p,sh); }
+  gl.linkProgram(p); hairGL={p,P:gl.getUniformLocation(p,'P'),tint:gl.getUniformLocation(p,'tint'),v:gl.createVertexArray(),b:gl.createBuffer(),x:gl.createBuffer(),count:0,n:0,data:null};
+  gl.bindVertexArray(hairGL.v); gl.bindBuffer(gl.ARRAY_BUFFER,hairGL.b); [[3,0],[3,3],[3,6],[4,9]].forEach(([s,o],i)=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,s,gl.FLOAT,false,52,o*4)}); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,hairGL.x); gl.bindVertexArray(null); }
+const RINGS=NP+NS*2, COS=Array.from({length:RING+1},(_,i)=>Math.cos(i/RING*2*Math.PI)), SIN=Array.from({length:RING+1},(_,i)=>Math.sin(i/RING*2*Math.PI));
+// Turn the chains into solid, tapered locks
+function meshHair(){ if(!hairGL) initHair(); const G=hairGL,L=locks.length,rv=RING+1;
+  if(G.count!==L){ G.count=L; G.data=new Float32Array(L*RINGS*rv*13); const X=[]; for(let l=0;l<L;l++) for(let i=0;i<RINGS-1;i++) for(let q=0;q<RING;q++){ const a=(l*RINGS+i)*rv+q,b=a+rv; X.push(a,b,a+1,a+1,b,b+1); } G.n=X.length; gl.bindVertexArray(G.v); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(X),gl.STATIC_DRAW); }
+  const D=G.data, size=unitOf(hairM), mid=apply(hairM,SCALP.c), c=new Float32Array(RINGS*3); let w=0;
+  for(let l=0;l<L;l++){ const k=locks[l],base=l*NJ*3,at=(j,a)=>hx[base+clamp(j,0,NJ-1)*3+a];
+    for(let i=0;i<RINGS;i++){ const f=i<NP?i:NP-1+(i-NP+1)/2,j=Math.floor(f),u=f-j; for(let a=0;a<3;a++){ const p1=at(j,a); if(!u){c[i*3+a]=p1;continue} const p0=at(j-1,a),p2=at(j+1,a),p3=at(j+2,a); c[i*3+a]=(-p0+9*p1+9*p2-p3)/16; } }
+    for(let i=0;i<RINGS;i++){ const s=i/(RINGS-1),A=Math.max(0,i-1)*3,B=Math.min(RINGS-1,i+1)*3,x=c[i*3],y=c[i*3+1],z=c[i*3+2],T=norm([c[B]-c[A],c[B+1]-c[A+1],c[B+2]-c[A+2]]);
+      const blend=clamp((i-NP+2)/4,0,1),r=norm([x-mid[0],y-mid[1],z-mid[2]]),ref=[0,1,2].map(a=>mix(r[a],k.out[a],blend)),S=norm(cross(T,ref)),N=cross(S,T);
+      const on=Math.min(1,i/(NP-1)), h=clamp((i-NP+1)/(RINGS-NP),0,1), taper=k.kind===0?1-.55*Math.max(0,(h-.72)/.28)**2:Math.sqrt(Math.max(0,1-Math.max(0,(h-.55)/.45)**1.6)), wide=k.w*size*mix(.42,1.12,Math.sin(on*1.57))*Math.max(taper,.02), th=Math.min(wide*.42,.55*size*taper+.02);
+      const away=-(k.out[0]*x+k.out[1]*y+k.out[2]*z)/(Math.hypot(x,y,z)||1), inside=k.kind===3?1:k.kind===2?clamp((.12-away)/.45,0,1)*blend:0;
+      for(let q=0;q<=RING;q++){ const cs=COS[q],sn=SIN[q],nx=cs*th,ny=sn*wide,nl=1/(Math.hypot(nx,ny)||1);
+        for(let a=0;a<3;a++){ D[w+a]=c[i*3+a]+S[a]*cs*wide+N[a]*sn*th; D[w+3+a]=(S[a]*nx+N[a]*ny)*nl; D[w+6+a]=T[a]; } D[w+9]=s;D[w+10]=cs;D[w+11]=k.rnd;D[w+12]=inside; w+=13; } } }
+  gl.bindBuffer(gl.ARRAY_BUFFER,G.b); gl.bufferData(gl.ARRAY_BUFFER,D,gl.DYNAMIC_DRAW); }
+function drawHair(P){ const G=hairGL; gl.useProgram(G.p); gl.uniformMatrix4fv(G.P,false,P); gl.uniform3fv(G.tint,rgb($('hairC').value)); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(G.v); gl.drawElements(gl.TRIANGLES,G.n,gl.UNSIGNED_INT,0); gl.bindVertexArray(null); }
+// Bones as an invisible blocker, so only the hair in front of them is drawn on top
+function blockWith(list,P){ gl.useProgram(prog); gl.uniformMatrix4fv(U.P,false,P); gl.uniform1f(U.ortho,0); gl.uniform1f(U.mode,0); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.colorMask(false,false,false,false);
+  for(const o of list) if(o.mesh){ gl.uniformMatrix4fv(U.M,false,o.M); gl.uniform1f(U.jawW,o.jawW||0); gl.bindVertexArray(o.mesh.v); gl.drawElements(gl.TRIANGLES,o.mesh.n,gl.UNSIGNED_INT,0); } gl.colorMask(true,true,true,true); }
+
+/* ============================================================
+   FRAME
+   ============================================================ */
+function frame(t){
+  if(mode==='demo') demoPose(t); else { track(); if(!pose&&!body) torso=null; }
+  if(arrange) placeWindows();
+  jawLog.push(jaw); if(jawLog.length>60) jawLog.shift();
+  const T=look();
+  ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.fillStyle='#08070b'; ctx.fillRect(0,0,W,H);
+  if(mode==='demo'){ clearGL(); drawSkin(pose,faceProj()); ctx.drawImage(glc,0,0); }
+  else { ctx.save(); if(mirror){ctx.translate(W,0);ctx.scale(-1,1)} ctx.drawImage(video,0,0,W,H); ctx.restore(); }
+  const live=gest?.two?gest.rect:drag?.rect, list=live?[...wins,{...live,live:true}]:wins;
+  if(list.length){
+    clearGL(); const P=faceProj(), hairy=$('hair').checked&&pose; if(hairy){ stepHair(t); meshHair(); drawHair(P); } else hairM=null;
+    if(torso) drawXray(torsoList(),P,false,T);
+    if(pose) drawXray(skullList(),P,false,T);
+    const limb=limbLists(), arms=limb.length-hands.length; for(const l of limb.slice(0,arms)) drawXray(l,handProj(),true,T);
+    if(hairy){ blockWith([...(torso?torsoList():[]),...skullList()],P); drawHair(P); }          // bangs and side locks go in front
+    for(const l of limb.slice(arms)) drawXray(l,handProj(),true,T);
+    const aura=+$('aura').value, halo=aura>0?makeAura(T.aura,+$('spread').value,Math.min(1,aura),t):null;
+    ctx.save(); ctx.beginPath(); for(const r of list) ctx.rect(r.x,r.y,r.w,r.h); ctx.clip();
+    ctx.fillStyle=`rgba(10,7,16,${1-$('skin').value})`; ctx.fillRect(0,0,W,H);     // how much of the photo shows inside a window
+    ctx.imageSmoothingQuality='high';
+    if(halo) ctx.drawImage(halo,0,0,W,H);
+    ctx.drawImage(glc,0,0);
+    if(halo&&aura>1){ ctx.globalCompositeOperation='lighter'; ctx.globalAlpha=aura-1; ctx.drawImage(halo,0,0,W,H); }     // makes it shine
+    ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; drawSparkles(t,list); ctx.restore(); }
+  drawHUD(list); return list; }
+
+/* ============================================================
+   OVERLAY: every number here is measured from the tracking
+   ============================================================ */
+function drawHUD(list){
+  const s=ui(), on=$('hud').checked, px=v=>Math.round(v)+.5;
+  const line=(...p)=>{ctx.beginPath();for(let i=0;i<p.length;i+=4){ctx.moveTo(p[i],p[i+1]);ctx.lineTo(p[i+2],p[i+3])}ctx.stroke()};
+  ctx.lineWidth=Math.max(1,s*.8);
+  if(on&&landmarks){ const q=i=>[(mirror?1-landmarks[i].x:landmarks[i].x)*W,landmarks[i].y*H],[brow,nose,chin,e1,e2]=[9,1,152,159,386].map(q),d=sub([...brow,0],[...chin,0]);
+    ctx.strokeStyle='rgba(255,255,255,.5)'; line(...brow,...nose,...nose,...chin,...e1,...e2);
+    ctx.setLineDash([4*s,4*s]); line(...brow,brow[0]+d[0]*.7,brow[1]+d[1]*.7,...chin,chin[0]-d[0]*.45,chin[1]-d[1]*.45); ctx.setLineDash([]);
+    ctx.strokeStyle='rgba(255,255,255,.9)'; for(const i of [9,1,152,159,386,61,291,234,454]){ const [x,y]=q(i),r=3.2*s; ctx.strokeRect(px(x-r),px(y-r),Math.round(2*r),Math.round(2*r)); } }
+  for(const r of list){ const {x,y,w,h}=r,x2=x+w,y2=y+h,o=5*s,c=Math.min(16*s,w/3,h/3);
+    ctx.lineWidth=Math.max(1,s*.8); ctx.strokeStyle='rgba(255,255,255,.55)'; if(r.live) ctx.setLineDash([6*s,5*s]); ctx.strokeRect(px(x),px(y),Math.round(w),Math.round(h)); ctx.setLineDash([]);
+    if(on){ const g=11*s; ctx.beginPath(); for(let i=1;i*g<w;i++){ const l=(i%5?3:6)*s,a=x+i*g; ctx.moveTo(a,y);ctx.lineTo(a,y+l);ctx.moveTo(a,y2);ctx.lineTo(a,y2-l); }
+      for(let i=1;i*g<h;i++){ const l=(i%5?3:6)*s,b=y+i*g; ctx.moveTo(x,b);ctx.lineTo(x+l,b);ctx.moveTo(x2,b);ctx.lineTo(x2-l,b); } ctx.strokeStyle='rgba(255,255,255,.38)'; ctx.stroke(); }
+    ctx.strokeStyle='#fff'; ctx.lineWidth=2.2*s; ctx.beginPath();
+    for(const [a,b,i,j] of [[x-o,y-o,1,1],[x2+o,y-o,-1,1],[x2+o,y2+o,-1,-1],[x-o,y2+o,1,-1]]){ ctx.moveTo(a+i*c,b);ctx.lineTo(a,b);ctx.lineTo(a,b+j*c); } ctx.stroke();
+    if(r===hover){ ctx.fillStyle='rgba(12,9,18,.7)'; ctx.fillRect(x2-24*s,y,24*s,24*s); ctx.lineWidth=1.6*s; line(x2-16*s,y+8*s,x2-8*s,y+16*s,x2-8*s,y+8*s,x2-16*s,y+16*s); } }
+  ctx.strokeStyle='#fff'; ctx.fillStyle='#fff'; ctx.lineWidth=1.4*s;
+  for(const h of hands) if(h.closed){ const [x,y]=h.pinch; ctx.beginPath();ctx.arc(x,y,9*s,0,7);ctx.stroke(); ctx.beginPath();ctx.arc(x,y,2.6*s,0,7);ctx.fill(); }
+  const r=list.find(q=>q.live)||active; if(!on||!r||!pose) return;
+  const u=len([pose[0],pose[1],pose[2]]),f=[pose[8]/u,pose[9]/u,pose[10]/u],m=flip(),deg=v=>{v*=180/Math.PI;return (v<0?'-':'+')+Math.abs(v).toFixed(1).padStart(4,'0')};
+  const rows=[['YAW',deg(m*Math.atan2(f[0],f[2]))],['PITCH',deg(Math.asin(clamp(f[1],-1,1)))],['ROLL',deg(m*Math.atan2(pose[1],pose[0]))],['JAW',Math.round(jaw*100)+'%'],['RANGE',(-pose[14]).toFixed(0)+' CM'],['SIZE',Math.round(r.w)+'x'+Math.round(r.h)]];
+  const wd=112*s,lh=14*s; let x=r.x+r.w+16*s,y=r.y+6*s; if(x+wd>W-8*s) x=r.x-16*s-wd; if(x<8*s) x=clamp(r.x+r.w-wd-12*s,8*s,W-wd-8*s),y+=8*s; y=clamp(y,10*s,H-lh*8);
+  ctx.save(); ctx.shadowColor='rgba(0,0,0,.65)'; ctx.shadowBlur=4*s; ctx.font=`300 ${10.5*s}px "Martian Mono",ui-monospace,Menlo,monospace`; ctx.textBaseline='alphabetic';
+  ctx.strokeStyle='rgba(255,255,255,.75)'; ctx.lineWidth=1*s; ctx.beginPath(); jawLog.forEach((v,i)=>ctx.lineTo(x+i/59*wd,y+3*s-v*12*s)); ctx.stroke();   // your jaw over the last second
+  rows.forEach(([a,b],i)=>{ const yy=y+20*s+i*lh; ctx.textAlign='left';ctx.fillStyle='rgba(255,255,255,.72)';ctx.fillText(a,x,yy); ctx.textAlign='right';ctx.fillStyle='#fff';ctx.fillText(b,x+wd,yy); }); ctx.restore(); }
+
+/* ============================================================
+   LOADING YOUR OWN SKULL (.glb). A mesh whose name contains
+   "jaw", "mandible" or "lower" opens with your mouth.
+   ============================================================ */
+function parseGLB(buf){
+  const d=new DataView(buf); if(d.getUint32(0,true)!==0x46546C67) throw new Error('That file is not a .glb model.');
+  const jl=d.getUint32(12,true),J=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,jl))),bin=28+jl;
+  const bad=(J.extensionsRequired||[]).find(e=>/draco|meshopt|quantization/i.test(e)); if(bad) throw new Error('This model is compressed ('+bad+'). Export it again from Blender as .glb with compression off.');
+  const read=i=>{ const a=J.accessors[i],b=J.bufferViews[a.bufferView],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type],[sz,get]={5126:[4,'getFloat32'],5125:[4,'getUint32'],5123:[2,'getUint16'],5121:[1,'getUint8']}[a.componentType];
+    const st=b.byteStride||sz*n,o=bin+(b.byteOffset||0)+(a.byteOffset||0),r=[]; for(let k=0;k<a.count;k++)for(let c=0;c<n;c++)r.push(d[get](o+k*st+c*sz,true)); return r; };
+  const parts={skull:{P:[],X:[]},jaw:{P:[],X:[]}};
+  const visit=(i,M,isJaw)=>{ const n=J.nodes[i]; let L=I4(); if(n.matrix) L=new Float32Array(n.matrix); else { const [x,y,z,w]=n.rotation||[0,0,0,1],s=n.scale||[1,1,1],t=n.translation||[0,0,0];
+      L=new Float32Array([(1-2*(y*y+z*z))*s[0],2*(x*y+z*w)*s[0],2*(x*z-y*w)*s[0],0,2*(x*y-z*w)*s[1],(1-2*(x*x+z*z))*s[1],2*(y*z+x*w)*s[1],0,2*(x*z+y*w)*s[2],2*(y*z-x*w)*s[2],(1-2*(x*x+y*y))*s[2],0,...t,1]); }
+    M=mul(M,L); const re=/jaw|mandib|lower/i; isJaw=isJaw||re.test(n.name||'');
+    if(n.mesh!=null){ const me=J.meshes[n.mesh],o=parts[isJaw||re.test(me.name||'')?'jaw':'skull']; for(const p of me.primitives){ if((p.mode??4)!==4) continue; const v=read(p.attributes.POSITION),b=o.P.length/3;
+        for(let k=0;k<v.length;k+=3) o.P.push(...apply(M,[v[k],v[k+1],v[k+2]])); const ix=p.indices!=null?read(p.indices):Array.from({length:v.length/3},(_,k)=>k); for(const k of ix) o.X.push(k+b); } }
+    (n.children||[]).forEach(c=>visit(c,M,isJaw)); };
+  J.scenes[J.scene||0].nodes.forEach(i=>visit(i,I4(),false));
+  // Fit to the head: 22.5 cm tall and centred where the built-in skull sits
+  const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9]; for(const o of Object.values(parts)) for(let i=0;i<o.P.length;i++){lo[i%3]=Math.min(lo[i%3],o.P[i]);hi[i%3]=Math.max(hi[i%3],o.P[i])}
+  if(lo[0]>hi[0]) throw new Error('No mesh was found in that file.');
+  const k=22/(hi[1]-lo[1]),mid=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2],to=[0,4,-5],res={};
+  for(const [n,o] of Object.entries(parts)){ if(!o.X.length) continue; for(let i=0;i<o.P.length;i++) o.P[i]=(o.P[i]-mid[i%3])*k+to[i%3];
+    o.N=new Array(o.P.length).fill(0); for(let i=0;i<o.X.length;i+=3){ const t=[0,1,2].map(q=>o.X[i+q]),v=t.map(q=>o.P.slice(q*3,q*3+3)),c=cross(sub(v[1],v[0]),sub(v[2],v[0])); t.forEach(q=>{for(let a=0;a<3;a++)o.N[q*3+a]+=c[a]}); }
+    for(let i=0;i<o.N.length;i+=3){const v=norm(o.N.slice(i,i+3));o.N[i]=v[0];o.N[i+1]=v[1];o.N[i+2]=v[2]} o.A=new Array(o.P.length/3).fill(.5); res[n]=upload(o); }
+  return res; }
+
+/* ============================================================
+   CONTROLS
+   ============================================================ */
+let sayT; function say(t,ms){ $('msg').textContent=t; clearTimeout(sayT); if(ms) sayT=setTimeout(()=>$('msg').textContent='',ms); }
+function size(w,h){ W=w;H=h; view.width=glc.width=W; view.height=glc.height=H; shape.width=Math.ceil(W/4); shape.height=Math.ceil(H/4); ghost.width=Math.ceil(W/1.5); ghost.height=Math.ceil(H/1.5); resetWins(); layout(); }
+function layout(){ const b=$('stage').getBoundingClientRect(),k=Math.min(b.width/W,b.height/H); view.style.width=W*k+'px'; view.style.height=H*k+'px'; }
+function demoSize(){ const b=$('stage').getBoundingClientRect(),k=Math.min(2,devicePixelRatio||1,1920/b.width); size(Math.round(b.width*k),Math.round(b.height*k)); }
+addEventListener('resize',()=>mode==='demo'?demoSize():layout());
+async function begin(src,isCam){
+  $('start').disabled=true;
+  try{ const v=document.createElement('video'); v.playsInline=true; v.muted=true;
+    if(isCam){ if(!navigator.mediaDevices?.getUserMedia) throw new Error('The camera only works on https or localhost. In a terminal, go to this file\'s folder, run: python3 -m http.server 8000, then open localhost:8000.');
+      say('Allow the camera when your browser asks.'); stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:false}); v.srcObject=stream; }
+    else { v.src=URL.createObjectURL(src); v.loop=true; }
+    await loadTracking(); await v.play(); await new Promise(r=>v.videoWidth?r():v.onloadeddata=r);
+    video=v; mirror=isCam; pose=null; hands=[]; landmarks=null; torso=null; body=null; fit=newFit(); jaw=0; lastT=-1; hover=null; mode='live'; size(v.videoWidth,v.videoHeight);
+    $('intro').hidden=true; $('stop').hidden=false; $('stop').textContent=isCam?'Stop camera':'Close video'; say('Sit back so your shoulders show. Pinch with both hands and pull apart to open a window.',6000);
+  }catch(e){ stream?.getTracks().forEach(t=>t.stop()); stream=null; console.error(e);
+    say(e.name==='NotAllowedError'?'The camera is blocked. Allow it from the icon in the address bar, then press Start again.':e.name==='NotFoundError'?'No camera was found. You can use a video file instead.':
+      e.name==='NotReadableError'?'Another app is using the camera. Close it, then press Start again.':/import|fetch|network/i.test(e.message||'')?'The tracking models could not be downloaded. Check your connection, then try again.':(e.message||'Could not start.')); }
+  $('start').disabled=false; }
+$('start').onclick=()=>begin(null,true);
+$('vfile').onchange=e=>{ if(e.target.files[0]) begin(e.target.files[0],false); e.target.value=''; };
+$('stop').onclick=()=>{ if(recorder) $('rec').click(); stream?.getTracks().forEach(t=>t.stop()); stream=null; video.pause(); video=null; mirror=false; mode='demo'; torso=null; body=null; hands=[]; $('intro').hidden=false; $('stop').hidden=true; say(''); demoSize(); };
+$('reset').onclick=resetWins; $('clear').onclick=()=>{wins=[];active=null;arrange=false};
+$('tint').innerHTML=Object.keys(TINTS).map(k=>`<option>${k}</option>`).join('')+'<option hidden>Custom</option>';
+const LOOK=['tint','bone','auraC','aura','spread','sparkle','skin','hairC','hairLen'], keep=()=>{try{localStorage.setItem('xray-look',JSON.stringify(Object.fromEntries([...LOOK.map(k=>[k,$(k).value]),['hair',$('hair').checked]])))}catch{}};
+$('tint').onchange=e=>{const t=TINTS[e.target.value]; if(t){$('bone').value=t.bone;$('auraC').value=t.aura} keep()};
+for(const k of ['bone','auraC']) $(k).oninput=()=>{$('tint').value='Custom';keep()}; for(const k of ['aura','spread','sparkle','skin','hairC','hairLen']) $(k).oninput=keep;
+const hairRow=()=>{$('lenRow').hidden=!$('hair').checked}; $('hair').onchange=()=>{hairRow();layout();keep()};
+try{ for(const [k,v] of Object.entries(JSON.parse(localStorage.getItem('xray-look'))||{})) if($(k)) k==='hair'?$(k).checked=v:$(k).value=v; }catch{} hairRow();     // remembers your colours
+$('fitbtn').onclick=()=>{const o=$('fit').classList.toggle('on');$('fitbtn').setAttribute('aria-expanded',o);mode==='demo'?demoSize():layout()};
+$('gfile').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; try{ custom=parseGLB(await f.arrayBuffer()); $('builtin').hidden=false; say(custom.jaw?'Skull loaded. The jaw follows your mouth.':'Skull loaded. It has no separate jaw mesh, so the mouth stays still.',5000); }catch(x){ say(x.message,8000); } };
+$('builtin').onclick=()=>{custom=null;$('builtin').hidden=true};
+const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2e4)};
+$('snap').onclick=()=>view.toBlob(b=>save(b,'xray.png'));
+let recorder=null;
+$('rec').onclick=()=>{ if(recorder){recorder.stop();return}
+  const type=['video/mp4;codecs=avc1.42E01F','video/webm;codecs=vp9','video/webm'].find(t=>window.MediaRecorder?.isTypeSupported(t)); if(!type){say('This browser cannot record the view.',5000);return}
+  const parts=[],r=recorder=new MediaRecorder(view.captureStream(30),{mimeType:type,videoBitsPerSecond:12e6}); r.ondataavailable=e=>parts.push(e.data);
+  r.onstop=()=>{save(new Blob(parts,{type}),'xray.'+(type.includes('mp4')?'mp4':'webm'));recorder=null;$('rec').textContent='Record'}; r.start(); $('rec').textContent='Stop recording'; };
+
+/* ---------- start ---------- */
+let paused=false, failed=0;
+function loop(ms){ if(!paused) try{ frame(ms/1000); failed=0; }catch(e){ if(++failed===1) console.error(e); if(failed===30) say('Something went wrong while drawing: '+e.message); } requestAnimationFrame(loop); }
+say('Unpacking the bones');
+setTimeout(async()=>{ try{ initGL(); await loadBones();
+  meshes.head=upload(meshSDF(headSDF,[-26,-46,-17],[26,17,9.5],.42,1.5));
+  demoSize(); say(''); requestAnimationFrame(loop); }catch(e){ console.error(e); say(e.message); } },30);
+</script>
+</body>
+</html>
