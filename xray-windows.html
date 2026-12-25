@@ -236,6 +236,7 @@ function handProj(){ const m=I4(); m[0]=2/W; m[5]=-2/H; m[10]=-1/(4*W); m[12]=-1
 /* ============================================================
    STATE
    ============================================================ */
+let glDown=false, customFile=null;              // graphics lost for a moment; the .glb you loaded, kept to rebuild it
 let mode='demo', mirror=false, video=null, stream=null, faceLM=null, handLM=null, bodyLM=null;
 let pose=null, jaw=0, landmarks=null, hands=[], lost=0;
 let torso=null, body=null, bodyLost=0;          // torso = bone space to camera space; body = arm joints on screen
@@ -448,6 +449,7 @@ function look(){ const b=rgb($('bone').value),a=rgb($('auraC').value);
 /* ---------- the spirit body: a soft shape drawn around the bones, then shaded like a ghost ---------- */
 const shape=document.createElement('canvas'), sctx=shape.getContext('2d'), ghost=document.createElement('canvas'), g2=ghost.getContext('webgl2',{alpha:true,premultipliedAlpha:true});
 let G=null;
+ghost.addEventListener('webglcontextlost',e=>e.preventDefault()); ghost.addEventListener('webglcontextrestored',()=>{G=null});     // rebuilt on the next frame
 function initGhost(){ const g=g2, VS=`#version 300 es
   out vec2 uv; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); uv=p*.5+.5; gl_Position=vec4(p,0.,1.); }`;
   const make=fs=>{ const p=g.createProgram(); for(const [t,s] of [[g.VERTEX_SHADER,VS],[g.FRAGMENT_SHADER,'#version 300 es\nprecision highp float; in vec2 uv; out vec4 o;'+fs]]){ const sh=g.createShader(t); g.shaderSource(sh,s); g.compileShader(sh); if(!g.getShaderParameter(sh,g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(sh)); g.attachShader(p,sh); }
@@ -629,17 +631,17 @@ function frame(t){
   jawLog.push(jaw); if(jawLog.length>60) jawLog.shift();
   const T=look();
   ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.fillStyle='#08070b'; ctx.fillRect(0,0,W,H);
-  if(mode==='demo'){ clearGL(); drawSkin(pose,faceProj()); ctx.drawImage(glc,0,0); }
+  if(mode==='demo'){ if(!glDown){ clearGL(); drawSkin(pose,faceProj()); ctx.drawImage(glc,0,0); } }
   else { ctx.save(); if(mirror){ctx.translate(W,0);ctx.scale(-1,1)} ctx.drawImage(video,0,0,W,H); ctx.restore(); }
   const live=gest?.two?gest.rect:drag?.rect, list=live?[...wins,{...live,live:true}]:wins;
-  if(list.length){
+  if(list.length&&!glDown){
     clearGL(); const P=faceProj(), hairy=$('hair').checked&&pose; if(hairy){ stepHair(t); meshHair(); drawHair(P); } else hairM=null;
     if(torso) drawXray(torsoList(),P,false,T);
     if(pose) drawXray(skullList(),P,false,T);
     const limb=limbLists(), arms=limb.length-hands.length; for(const l of limb.slice(0,arms)) drawXray(l,handProj(),true,T);
     if(hairy){ blockWith([...(torso?torsoList():[]),...skullList()],P); drawHair(P); }          // bangs and side locks go in front
     for(const l of limb.slice(arms)) drawXray(l,handProj(),true,T);
-    const aura=+$('aura').value, halo=aura>0?makeAura(T.aura,+$('spread').value,Math.min(1,aura),t):null;
+    const aura=+$('aura').value, halo=aura>0&&!g2.isContextLost()?makeAura(T.aura,+$('spread').value,Math.min(1,aura),t):null;
     ctx.save(); ctx.beginPath(); for(const r of list) ctx.rect(r.x,r.y,r.w,r.h); ctx.clip();
     ctx.fillStyle=`rgba(10,7,16,${1-$('skin').value})`; ctx.fillRect(0,0,W,H);     // how much of the photo shows inside a window
     ctx.imageSmoothingQuality='high';
@@ -712,22 +714,24 @@ function size(w,h){ W=w;H=h; view.width=glc.width=W; view.height=glc.height=H; s
 function layout(){ const b=$('stage').getBoundingClientRect(),k=Math.min(b.width/W,b.height/H); view.style.width=W*k+'px'; view.style.height=H*k+'px'; }
 function demoSize(){ const b=$('stage').getBoundingClientRect(),k=Math.min(2,devicePixelRatio||1,1920/b.width); size(Math.round(b.width*k),Math.round(b.height*k)); }
 addEventListener('resize',()=>mode==='demo'?demoSize():layout());
+let starting=false;
 async function begin(src,isCam){
-  $('start').disabled=true;
+  if(starting) return; starting=true; $('start').disabled=$('vfile').disabled=true; let url=null;
   try{ const v=document.createElement('video'); v.playsInline=true; v.muted=true;
     if(isCam){ if(!navigator.mediaDevices?.getUserMedia) throw new Error('The camera only works on https or localhost. In a terminal, go to this file\'s folder, run: python3 -m http.server 8000, then open localhost:8000.');
       say('Allow the camera when your browser asks.'); stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:false}); v.srcObject=stream; }
-    else { v.src=URL.createObjectURL(src); v.loop=true; }
+    else { v.src=url=URL.createObjectURL(src); v.loop=true; }
     await loadTracking(); await v.play(); await new Promise(r=>v.videoWidth?r():v.onloadeddata=r);
-    video=v; mirror=isCam; pose=null; hands=[]; landmarks=null; torso=null; body=null; fit=newFit(); jaw=0; lastT=-1; hover=null; mode='live'; size(v.videoWidth,v.videoHeight);
+    video=v; if(isCam) stream.getVideoTracks()[0].onended=()=>{ if(video===v){ $('stop').click(); say('The camera was disconnected. Press Start to try again.',8000); } };
+    mirror=isCam; pose=null; hands=[]; landmarks=null; torso=null; body=null; fit=newFit(); jaw=0; lastT=-1; hover=null; mode='live'; size(v.videoWidth,v.videoHeight);
     $('intro').hidden=true; $('stop').hidden=false; $('stop').textContent=isCam?'Stop camera':'Close video'; say('Sit back so your shoulders show. Pinch with both hands and pull apart to open a window.',6000);
-  }catch(e){ stream?.getTracks().forEach(t=>t.stop()); stream=null; console.error(e);
+  }catch(e){ stream?.getTracks().forEach(t=>t.stop()); stream=null; if(url) URL.revokeObjectURL(url); console.error(e);
     say(e.name==='NotAllowedError'?'The camera is blocked. Allow it from the icon in the address bar, then press Start again.':e.name==='NotFoundError'?'No camera was found. You can use a video file instead.':
-      e.name==='NotReadableError'?'Another app is using the camera. Close it, then press Start again.':/import|fetch|network/i.test(e.message||'')?'The tracking models could not be downloaded. Check your connection, then try again.':(e.message||'Could not start.')); }
-  $('start').disabled=false; }
+      e.name==='NotSupportedError'?'This browser cannot play that video. Try an .mp4 file.':e.name==='NotReadableError'?'Another app is using the camera. Close it, then press Start again.':/import|fetch|network/i.test(e.message||'')?'The tracking models could not be downloaded. Check your connection, then try again.':(e.message||'Could not start.')); }
+  starting=false; $('start').disabled=$('vfile').disabled=false; }
 $('start').onclick=()=>begin(null,true);
 $('vfile').onchange=e=>{ if(e.target.files[0]) begin(e.target.files[0],false); e.target.value=''; };
-$('stop').onclick=()=>{ if(recorder) $('rec').click(); stream?.getTracks().forEach(t=>t.stop()); stream=null; video.pause(); video=null; mirror=false; mode='demo'; torso=null; body=null; hands=[]; $('intro').hidden=false; $('stop').hidden=true; say(''); demoSize(); };
+$('stop').onclick=()=>{ if(recorder) $('rec').click(); stream?.getTracks().forEach(t=>t.stop()); stream=null; video.pause(); if(video.src) URL.revokeObjectURL(video.src); video=null; mirror=false; mode='demo'; torso=null; body=null; hands=[]; $('intro').hidden=false; $('stop').hidden=true; say(''); demoSize(); };
 $('reset').onclick=resetWins; $('clear').onclick=()=>{wins=[];active=null;arrange=false};
 $('tint').innerHTML=Object.keys(TINTS).map(k=>`<option>${k}</option>`).join('')+'<option hidden>Custom</option>';
 const LOOK=['tint','bone','auraC','aura','spread','sparkle','skin','hairC','hairLen'], keep=()=>{try{localStorage.setItem('xray-look',JSON.stringify(Object.fromEntries([...LOOK.map(k=>[k,$(k).value]),['hair',$('hair').checked]])))}catch{}};
@@ -736,22 +740,25 @@ for(const k of ['bone','auraC']) $(k).oninput=()=>{$('tint').value='Custom';keep
 const hairRow=()=>{$('lenRow').hidden=!$('hair').checked}; $('hair').onchange=()=>{hairRow();layout();keep()};
 try{ for(const [k,v] of Object.entries(JSON.parse(localStorage.getItem('xray-look'))||{})) if($(k)) k==='hair'?$(k).checked=v:$(k).value=v; }catch{} hairRow();     // remembers your colours
 $('fitbtn').onclick=()=>{const o=$('fit').classList.toggle('on');$('fitbtn').setAttribute('aria-expanded',o);mode==='demo'?demoSize():layout()};
-$('gfile').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; try{ custom=parseGLB(await f.arrayBuffer()); $('builtin').hidden=false; say(custom.jaw?'Skull loaded. The jaw follows your mouth.':'Skull loaded. It has no separate jaw mesh, so the mouth stays still.',5000); }catch(x){ say(x.message,8000); } };
-$('builtin').onclick=()=>{custom=null;$('builtin').hidden=true};
+$('gfile').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; try{ const buf=await f.arrayBuffer(); custom=parseGLB(buf); customFile=buf; $('builtin').hidden=false; say(custom.jaw?'Skull loaded. The jaw follows your mouth.':'Skull loaded. It has no separate jaw mesh, so the mouth stays still.',5000); }catch(x){ say(x.message,8000); } };
+$('builtin').onclick=()=>{custom=customFile=null;$('builtin').hidden=true};
 const save=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2e4)};
 $('snap').onclick=()=>view.toBlob(b=>save(b,'xray.png'));
 let recorder=null;
 $('rec').onclick=()=>{ if(recorder){recorder.stop();return}
   const type=['video/mp4;codecs=avc1.42E01F','video/webm;codecs=vp9','video/webm'].find(t=>window.MediaRecorder?.isTypeSupported(t)); if(!type){say('This browser cannot record the view.',5000);return}
-  const parts=[],r=recorder=new MediaRecorder(view.captureStream(30),{mimeType:type,videoBitsPerSecond:12e6}); r.ondataavailable=e=>parts.push(e.data);
+  const parts=[],r=recorder=new MediaRecorder(view.captureStream(30),{mimeType:type,videoBitsPerSecond:12e6}); r.ondataavailable=e=>parts.push(e.data); r.onerror=()=>say('Recording stopped because of an error.',5000);
   r.onstop=()=>{save(new Blob(parts,{type}),'xray.'+(type.includes('mp4')?'mp4':'webm'));recorder=null;$('rec').textContent='Record'}; r.start(); $('rec').textContent='Stop recording'; };
 
 /* ---------- start ---------- */
 let paused=false, failed=0;
 function loop(ms){ if(!paused) try{ frame(ms/1000); failed=0; }catch(e){ if(++failed===1) console.error(e); if(failed===30) say('Something went wrong while drawing: '+e.message); } requestAnimationFrame(loop); }
 say('Unpacking the bones');
-setTimeout(async()=>{ try{ initGL(); await loadBones();
-  meshes.head=upload(meshSDF(headSDF,[-26,-46,-17],[26,17,9.5],.42,1.5));
+const buildScene=async()=>{ initGL(); await loadBones(); meshes.head=upload(meshSDF(headSDF,[-26,-46,-17],[26,17,9.5],.42,1.5)); };
+// Browsers sometimes reset the graphics (sleep, low memory). Everything on the graphics chip is gone then, so build it again.
+glc.addEventListener('webglcontextlost',e=>{ e.preventDefault(); glDown=true; hairGL=null; say('The graphics were reset. Bringing the bones back.'); });
+glc.addEventListener('webglcontextrestored',async()=>{ try{ await buildScene(); hairGL=null; custom=customFile?parseGLB(customFile):null; glDown=false; say(''); }catch(e){ console.error(e); say('The graphics could not restart. Reload the page.'); } });
+setTimeout(async()=>{ try{ await buildScene();
   demoSize(); say(''); requestAnimationFrame(loop); }catch(e){ console.error(e); say(e.message); } },30);
 </script>
 </body>

@@ -1,4 +1,4 @@
-# X-ray windows
+# Pink skeleton
 
 A webcam toy: windows on the screen reveal a glowing skeleton that follows your head, body and hands.
 
@@ -9,7 +9,7 @@ A webcam toy: windows on the screen reveal a glowing skeleton that follows your 
 - `ui/bones.js`: the packed bone meshes.
 - `build.py`: packs `ui/` into `xray-windows.html`.
 
-`ui/` can be ahead of `xray-windows.html`. Building replaces the finished file with whatever is in `ui/`.
+The two have different hair right now: `xray-windows.html` has straight bangs, `ui/` has newer layered hair. Building replaces the finished file with whatever is in `ui/`.
 
 ## Edit and build
 
@@ -21,7 +21,14 @@ Pack the single file:
 
     python3 build.py
 
-An internet connection is needed, because the tracking library (MediaPipe) loads from a CDN.
+## Privacy
+
+Your camera video is processed in your browser and is not uploaded. Photos and recordings are saved only when you press the buttons. The page does need the internet: it downloads the tracking library from jsDelivr, the tracking models from Google, and fonts from Google Fonts.
+
+## If something is off
+
+- Use a recent Chrome, Edge, Safari or Firefox with WebGL 2.
+- If the camera won't start when you open the file directly, run the preview command above and open the localhost address.
 
 ## Credits
 
